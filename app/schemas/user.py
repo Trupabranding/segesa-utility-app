@@ -1,5 +1,6 @@
-from pydantic import BaseModel, EmailStr, Field
-from typing import Optional, Dict, Any
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from typing import Optional, Dict, Any, List, Union
+import json
 from datetime import datetime
 from uuid import UUID
 from app.models.user import UserRole, UserStatus
@@ -31,10 +32,25 @@ class UserResponse(UserBase):
     id: UUID
     role: UserRole
     status: UserStatus
-    permissions: Optional[Dict[str, Any]] = None
+    permissions: Optional[Union[Dict[str, Any], List[Any]]] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
     last_login: Optional[datetime] = None
+
+    # Pydantic v2 validator to coerce JSON strings to Python objects
+    @field_validator("permissions", mode="before")
+    @classmethod
+    def _validate_permissions(cls, value):
+        if value is None or isinstance(value, (dict, list)):
+            return value
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+                if isinstance(parsed, (dict, list)):
+                    return parsed
+            except Exception:
+                pass
+        return value
 
 
 class UserLogin(BaseModel):
