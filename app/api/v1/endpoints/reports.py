@@ -22,51 +22,61 @@ async def get_dashboard_stats(
     db: AsyncSession = Depends(get_db)
 ):
     """Get dashboard statistics."""
-    # Get total counts
-    total_users = await db.execute(select(func.count(User.id)))
-    total_agents = await db.execute(select(func.count(Agent.id)))
-    total_meters = await db.execute(select(func.count(Meter.id)))
-    total_assignments = await db.execute(select(func.count(MeterAssignment.id)))
-    total_readings = await db.execute(select(func.count(MeterReading.id)))
+    # Get total counts (extract scalars immediately)
+    total_users_res = await db.execute(select(func.count(User.id)))
+    total_users = total_users_res.scalar() or 0
+    total_agents_res = await db.execute(select(func.count(Agent.id)))
+    total_agents = total_agents_res.scalar() or 0
+    total_meters_res = await db.execute(select(func.count(Meter.id)))
+    total_meters = total_meters_res.scalar() or 0
+    total_assignments_res = await db.execute(select(func.count(MeterAssignment.id)))
+    total_assignments = total_assignments_res.scalar() or 0
+    total_readings_res = await db.execute(select(func.count(MeterReading.id)))
+    total_readings = total_readings_res.scalar() or 0
     
     # Get active counts
-    active_agents = await db.execute(
+    active_agents_res = await db.execute(
         select(func.count(Agent.id)).where(Agent.status == "available")
     )
-    active_meters = await db.execute(
+    active_agents = active_agents_res.scalar() or 0
+    active_meters_res = await db.execute(
         select(func.count(Meter.id)).where(Meter.status == MeterStatus.ACTIVE)
     )
-    pending_assignments = await db.execute(
+    active_meters = active_meters_res.scalar() or 0
+    pending_assignments_res = await db.execute(
         select(func.count(MeterAssignment.id)).where(
             MeterAssignment.status.in_([AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS])
         )
     )
-    completed_assignments = await db.execute(
+    pending_assignments = pending_assignments_res.scalar() or 0
+    completed_assignments_res = await db.execute(
         select(func.count(MeterAssignment.id)).where(MeterAssignment.status == AssignmentStatus.COMPLETED)
     )
+    completed_assignments = completed_assignments_res.scalar() or 0
     
     # Get pending approvals
-    pending_approvals = await db.execute(
+    pending_approvals_res = await db.execute(
         select(func.count(MeterApprovalRequest.id)).where(MeterApprovalRequest.status == ApprovalStatus.PENDING)
     )
+    pending_approvals = pending_approvals_res.scalar() or 0
     
     # Calculate completion rate
     completion_rate = 0
-    if total_assignments.scalar() > 0:
-        completion_rate = (completed_assignments.scalar() / total_assignments.scalar()) * 100
+    if total_assignments > 0:
+        completion_rate = (completed_assignments / total_assignments) * 100
     
     return ResponseModel(
         data={
-            "total_users": total_users.scalar(),
-            "total_agents": total_agents.scalar(),
-            "total_meters": total_meters.scalar(),
-            "total_assignments": total_assignments.scalar(),
-            "total_readings": total_readings.scalar(),
-            "active_agents": active_agents.scalar(),
-            "active_meters": active_meters.scalar(),
-            "pending_assignments": pending_assignments.scalar(),
-            "completed_assignments": completed_assignments.scalar(),
-            "pending_approvals": pending_approvals.scalar(),
+            "total_users": total_users,
+            "total_agents": total_agents,
+            "total_meters": total_meters,
+            "total_assignments": total_assignments,
+            "total_readings": total_readings,
+            "active_agents": active_agents,
+            "active_meters": active_meters,
+            "pending_assignments": pending_assignments,
+            "completed_assignments": completed_assignments,
+            "pending_approvals": pending_approvals,
             "completion_rate": round(completion_rate, 2)
         }
     )
@@ -132,23 +142,25 @@ async def get_meter_status_report(
 ):
     """Get meter status report."""
     # Get meter counts by status
-    status_counts = await db.execute(
+    status_counts_res = await db.execute(
         select(
             Meter.status,
             func.count(Meter.id).label("count")
         ).group_by(Meter.status)
     )
+    status_counts = status_counts_res.all()
     
     # Get meter counts by type
-    type_counts = await db.execute(
+    type_counts_res = await db.execute(
         select(
             Meter.meter_type,
             func.count(Meter.id).label("count")
         ).group_by(Meter.meter_type)
     )
+    type_counts = type_counts_res.all()
     
     # Get assigned vs unassigned meters
-    assigned_meters = await db.execute(
+    assigned_meters_res = await db.execute(
         select(func.count(Meter.id)).where(
             Meter.id.in_(
                 select(MeterAssignment.meter_id).where(
@@ -157,18 +169,20 @@ async def get_meter_status_report(
             )
         )
     )
+    assigned_meters = assigned_meters_res.scalar() or 0
     
-    total_meters = await db.execute(select(func.count(Meter.id)))
-    unassigned_meters = total_meters.scalar() - assigned_meters.scalar()
+    total_meters_res = await db.execute(select(func.count(Meter.id)))
+    total_meters = total_meters_res.scalar() or 0
+    unassigned_meters = total_meters - assigned_meters
     
     return ResponseModel(
         data={
             "status_counts": {row.status: row.count for row in status_counts},
             "type_counts": {row.meter_type: row.count for row in type_counts},
             "assignment_summary": {
-                "assigned": assigned_meters.scalar(),
+                "assigned": assigned_meters,
                 "unassigned": unassigned_meters,
-                "total": total_meters.scalar()
+                "total": total_meters
             }
         }
     )
@@ -199,14 +213,16 @@ async def get_readings_summary_report(
     if date_filter:
         query = query.where(date_filter)
     
-    total_readings = await db.execute(query)
+    total_readings_res = await db.execute(query)
+    total_readings = total_readings_res.scalar() or 0
     
     # Get verified readings
     verified_query = select(func.count(MeterReading.id)).where(MeterReading.verified == True)
     if date_filter:
         verified_query = verified_query.where(date_filter)
     
-    verified_readings = await db.execute(verified_query)
+    verified_readings_res = await db.execute(verified_query)
+    verified_readings = verified_readings_res.scalar() or 0
     
     # Get readings by meter type
     type_query = select(
@@ -218,17 +234,18 @@ async def get_readings_summary_report(
         type_query = type_query.where(date_filter)
     
     type_query = type_query.group_by(Meter.meter_type)
-    type_counts = await db.execute(type_query)
+    type_counts_res = await db.execute(type_query)
+    type_counts = type_counts_res.all()
     
     # Calculate verification rate
     verification_rate = 0
-    if total_readings.scalar() > 0:
-        verification_rate = (verified_readings.scalar() / total_readings.scalar()) * 100
+    if total_readings > 0:
+        verification_rate = (verified_readings / total_readings) * 100
     
     return ResponseModel(
         data={
-            "total_readings": total_readings.scalar(),
-            "verified_readings": verified_readings.scalar(),
+            "total_readings": total_readings,
+            "verified_readings": verified_readings,
             "verification_rate": round(verification_rate, 2),
             "readings_by_type": {row.meter_type: row.count for row in type_counts}
         }
