@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from typing import Optional
+import uuid
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
 from app.models.meter_approval_request import MeterApprovalRequest, ApprovalStatus
@@ -140,112 +141,6 @@ async def create_approval_request(
     )
 
 
-@router.get("/{request_id}", response_model=ResponseModel[MeterApprovalRequestResponse])
-async def get_approval_request(
-    request_id: str,
-    current_user: User = Depends(require_manager_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Get a specific approval request by ID."""
-    result = await db.execute(
-        select(MeterApprovalRequest).options(
-            selectinload(MeterApprovalRequest.meter),
-            selectinload(MeterApprovalRequest.agent),
-            selectinload(MeterApprovalRequest.reviewer)
-        ).where(MeterApprovalRequest.id == request_id)
-    )
-    approval_request = result.scalar_one_or_none()
-    
-    if not approval_request:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Approval request not found"
-        )
-    
-    return ResponseModel(
-        data=MeterApprovalRequestResponse(
-            id=approval_request.id,
-            meter_id=approval_request.meter_id,
-            agent_id=approval_request.agent_id,
-            reviewer_id=approval_request.reviewer_id,
-            meter_data=approval_request.meter_data,
-            status=approval_request.status,
-            submission_notes=approval_request.submission_notes,
-            review_notes=approval_request.review_notes,
-            submitted_at=approval_request.submitted_at,
-            reviewed_at=approval_request.reviewed_at
-        )
-    )
-
-
-@router.put("/{request_id}/approve", response_model=ResponseModel)
-async def approve_request(
-    request_id: str,
-    review_notes: Optional[str] = None,
-    current_user: User = Depends(require_manager_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Approve an approval request."""
-    result = await db.execute(select(MeterApprovalRequest).where(MeterApprovalRequest.id == request_id))
-    approval_request = result.scalar_one_or_none()
-    
-    if not approval_request:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Approval request not found"
-        )
-    
-    if approval_request.status != ApprovalStatus.PENDING:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Request is not pending approval"
-        )
-    
-    # Update request
-    approval_request.status = ApprovalStatus.APPROVED
-    approval_request.reviewer_id = current_user.id
-    approval_request.review_notes = review_notes
-    approval_request.reviewed_at = func.now()
-    
-    await db.commit()
-    
-    return ResponseModel(message="Request approved successfully")
-
-
-@router.put("/{request_id}/reject", response_model=ResponseModel)
-async def reject_request(
-    request_id: str,
-    review_notes: str,
-    current_user: User = Depends(require_manager_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Reject an approval request."""
-    result = await db.execute(select(MeterApprovalRequest).where(MeterApprovalRequest.id == request_id))
-    approval_request = result.scalar_one_or_none()
-    
-    if not approval_request:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Approval request not found"
-        )
-    
-    if approval_request.status != ApprovalStatus.PENDING:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Request is not pending approval"
-        )
-    
-    # Update request
-    approval_request.status = ApprovalStatus.REJECTED
-    approval_request.reviewer_id = current_user.id
-    approval_request.review_notes = review_notes
-    approval_request.reviewed_at = func.now()
-    
-    await db.commit()
-    
-    return ResponseModel(message="Request rejected successfully")
-
-
 @router.get("/pending", response_model=ResponseModel[list[MeterApprovalRequestListResponse]])
 async def get_pending_requests(
     current_user: User = Depends(require_manager_or_admin),
@@ -284,3 +179,109 @@ async def get_pending_requests(
             ) for req in requests
         ]
     )
+
+
+@router.get("/{request_id}", response_model=ResponseModel[MeterApprovalRequestResponse])
+async def get_approval_request(
+    request_id: uuid.UUID,
+    current_user: User = Depends(require_manager_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get a specific approval request by ID."""
+    result = await db.execute(
+        select(MeterApprovalRequest).options(
+            selectinload(MeterApprovalRequest.meter),
+            selectinload(MeterApprovalRequest.agent),
+            selectinload(MeterApprovalRequest.reviewer)
+        ).where(MeterApprovalRequest.id == request_id)
+    )
+    approval_request = result.scalar_one_or_none()
+    
+    if not approval_request:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Approval request not found"
+        )
+    
+    return ResponseModel(
+        data=MeterApprovalRequestResponse(
+            id=approval_request.id,
+            meter_id=approval_request.meter_id,
+            agent_id=approval_request.agent_id,
+            reviewer_id=approval_request.reviewer_id,
+            meter_data=approval_request.meter_data,
+            status=approval_request.status,
+            submission_notes=approval_request.submission_notes,
+            review_notes=approval_request.review_notes,
+            submitted_at=approval_request.submitted_at,
+            reviewed_at=approval_request.reviewed_at
+        )
+    )
+
+
+@router.put("/{request_id}/approve", response_model=ResponseModel)
+async def approve_request(
+    request_id: uuid.UUID,
+    review_notes: Optional[str] = None,
+    current_user: User = Depends(require_manager_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Approve an approval request."""
+    result = await db.execute(select(MeterApprovalRequest).where(MeterApprovalRequest.id == request_id))
+    approval_request = result.scalar_one_or_none()
+    
+    if not approval_request:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Approval request not found"
+        )
+    
+    if approval_request.status != ApprovalStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Request is not pending approval"
+        )
+    
+    # Update request
+    approval_request.status = ApprovalStatus.APPROVED
+    approval_request.reviewer_id = current_user.id
+    approval_request.review_notes = review_notes
+    approval_request.reviewed_at = func.now()
+    
+    await db.commit()
+    
+    return ResponseModel(message="Request approved successfully")
+
+
+@router.put("/{request_id}/reject", response_model=ResponseModel)
+async def reject_request(
+    request_id: uuid.UUID,
+    review_notes: str,
+    current_user: User = Depends(require_manager_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Reject an approval request."""
+    result = await db.execute(select(MeterApprovalRequest).where(MeterApprovalRequest.id == str(request_id)))
+    approval_request = result.scalar_one_or_none()
+    
+    if not approval_request:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Approval request not found"
+        )
+    
+    if approval_request.status != ApprovalStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Request is not pending approval"
+        )
+    
+    # Update request
+    approval_request.status = ApprovalStatus.REJECTED
+    approval_request.reviewer_id = current_user.id
+    approval_request.review_notes = review_notes
+    approval_request.reviewed_at = func.now()
+    
+    await db.commit()
+    
+    return ResponseModel(message="Request rejected successfully")
