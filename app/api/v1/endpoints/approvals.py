@@ -149,7 +149,10 @@ async def get_pending_requests(
     """Get all pending approval requests."""
     result = await db.execute(
         select(MeterApprovalRequest)
-        .options(selectinload(MeterApprovalRequest.meter), selectinload(MeterApprovalRequest.agent))
+        .options(
+            selectinload(MeterApprovalRequest.meter),
+            selectinload(MeterApprovalRequest.agent).selectinload(Agent.user)
+        )
         .where(MeterApprovalRequest.status == ApprovalStatus.PENDING)
         .order_by(MeterApprovalRequest.submitted_at.asc())
     )
