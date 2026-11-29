@@ -277,3 +277,5 @@ The generic meter approval queue is archived behind `ENABLE_ARCHIVED_APPROVALS=t
 ## License
 
 No license is currently specified by this repository.
+
+The archived approval queue records reviewer decisions on snapshots submitted for existing meters. Approving a snapshot records acceptance and its reviewer metadata. Meter and reading records are edited through their respective APIs. A decision can transition only from pending, and a later decision receives HTTP 409.
