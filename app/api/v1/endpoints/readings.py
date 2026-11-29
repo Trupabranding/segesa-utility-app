@@ -1,12 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import selectinload
 from typing import Optional
 from uuid import UUID
 from geoalchemy2.shape import to_shape
 from app.models.meter_assignment import AssignmentStatus, MeterAssignment
-from app.api.v1.endpoints.files import stored_file
+from app.api.v1.endpoints.files import lock_evidence, stored_file
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
 from app.models.meter_reading import MeterReading
@@ -125,6 +126,33 @@ async def get_readings(
     )
 
 
+def reading_response(reading: MeterReading, message: str) -> ResponseModel:
+    return ResponseModel(
+        data=MeterReadingResponse(
+            id=reading.id,
+            meter_id=reading.meter_id,
+            agent_id=reading.agent_id,
+            reading_value=reading.reading_value,
+            photo_url=reading.photo_url,
+            notes=reading.notes,
+            location=reading_location(reading),
+            verified=reading.verified,
+            reading_timestamp=reading.reading_timestamp,
+            created_at=reading.created_at,
+        ),
+        message=message,
+    )
+
+
+async def replay_reading(db, reading_id, meter_id, agent_id):
+    reading = await db.get(MeterReading, reading_id)
+    if reading is None:
+        return None
+    if reading.agent_id != agent_id or reading.meter_id != meter_id:
+        raise HTTPException(status_code=409, detail="Reading identifier is already in use")
+    return reading_response(reading, "Reading already submitted")
+
+
 @router.post("/", response_model=ResponseModel[MeterReadingResponse])
 async def create_reading(
     reading_data: MeterReadingCreate,
@@ -142,6 +170,12 @@ async def create_reading(
             detail="Meter not found"
         )
     
+    reading_id = reading_data.client_reading_id
+    if reading_id is not None:
+        replay = await replay_reading(db, reading_id, meter.id, current_agent.id)
+        if replay is not None:
+            return replay
+
     assignment = await db.scalar(
         select(MeterAssignment.id).where(
             MeterAssignment.meter_id == meter.id,
@@ -159,44 +193,43 @@ async def create_reading(
         filename = reading_data.photo_url.removeprefix(prefix)
         if filename == reading_data.photo_url or "/" in filename or "\\" in filename:
             raise HTTPException(status_code=422, detail="Use an evidence photo uploaded by this agent")
-        stored_file(reading_data.photo_url.rsplit("/", 1)[-1])
+        stored_name = reading_data.photo_url.rsplit("/", 1)[-1]
+        await lock_evidence(db, stored_name)
+        stored_file(stored_name)
 
-    # Create reading
-    new_reading = MeterReading(
-        meter_id=reading_data.meter_id,
-        agent_id=current_agent.id,
-        reading_value=reading_data.reading_value,
-        photo_url=reading_data.photo_url,
-        notes=reading_data.notes,
-        reading_timestamp=reading_data.reading_timestamp
-    )
-    
-    # Set location if provided
+    values = {
+        "meter_id": meter.id,
+        "agent_id": current_agent.id,
+        "reading_value": reading_data.reading_value,
+        "photo_url": reading_data.photo_url,
+        "notes": reading_data.notes,
+        "reading_timestamp": reading_data.reading_timestamp,
+    }
     if reading_data.location:
-        new_reading.location = func.ST_SetSRID(
+        values["location"] = func.ST_SetSRID(
             func.ST_MakePoint(reading_data.location.longitude, reading_data.location.latitude), 4326
         )
-    
-    db.add(new_reading)
+
+    if reading_id is None:
+        new_reading = MeterReading(**values)
+        db.add(new_reading)
+    else:
+        result = await db.execute(
+            insert(MeterReading).values(id=reading_id, **values)
+            .on_conflict_do_nothing(index_elements=[MeterReading.id])
+            .returning(MeterReading.id)
+        )
+        if result.scalar_one_or_none() is None:
+            replay = await replay_reading(db, reading_id, meter.id, current_agent.id)
+            if replay is None:
+                raise HTTPException(status_code=409, detail="Reading identifier is unavailable")
+            return replay
+        new_reading = await db.get(MeterReading, reading_id)
+
     await update_meter_summary(db, meter)
     await db.commit()
     await db.refresh(new_reading)
-    
-    return ResponseModel(
-        data=MeterReadingResponse(
-            id=new_reading.id,
-            meter_id=new_reading.meter_id,
-            agent_id=new_reading.agent_id,
-            reading_value=new_reading.reading_value,
-            photo_url=new_reading.photo_url,
-            notes=new_reading.notes,
-            location=reading_data.location,
-            verified=new_reading.verified,
-            reading_timestamp=new_reading.reading_timestamp,
-            created_at=new_reading.created_at
-        ),
-        message="Reading submitted successfully"
-    )
+    return reading_response(new_reading, "Reading submitted successfully")
 
 
 @router.get("/{reading_id}", response_model=ResponseModel[MeterReadingResponse])
@@ -256,6 +289,8 @@ async def update_reading(
 
     # Update fields
     update_data = reading_update.dict(exclude_unset=True)
+    if "photo_url" in update_data and update_data["photo_url"] != reading.photo_url:
+        raise HTTPException(status_code=422, detail="Attached reading evidence cannot be changed")
     for field, value in update_data.items():
         if field == "location" and value:
             # Update location
