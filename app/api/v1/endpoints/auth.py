@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from datetime import datetime
@@ -17,6 +17,7 @@ router = APIRouter()
 @router.post("/login", response_model=ResponseModel[Token])
 async def login(
     user_credentials: UserLogin,
+    response: Response,
     db: AsyncSession = Depends(get_db)
 ):
     """Authenticate user and return access/refresh tokens."""
@@ -51,6 +52,7 @@ async def login(
     token_data["sid"] = session_id
     access_token = create_access_token(token_data)
     refresh_token = create_refresh_token({**token_data, "jti": refresh_id})
+    response.headers["Cache-Control"] = "no-store"
     
     return ResponseModel(
         data=Token(
@@ -117,6 +119,7 @@ async def register(
 @router.post("/refresh", response_model=ResponseModel[Token])
 async def refresh_token(
     request: RefreshRequest,
+    response: Response,
     db: AsyncSession = Depends(get_db)
 ):
     """Refresh access token using refresh token."""
@@ -149,6 +152,7 @@ async def refresh_token(
     token_data_dict["sid"] = token_data.session_id
     new_access_token = create_access_token(token_data_dict)
     new_refresh_token = create_refresh_token({**token_data_dict, "jti": replacement})
+    response.headers["Cache-Control"] = "no-store"
     
     return ResponseModel(
         data=Token(

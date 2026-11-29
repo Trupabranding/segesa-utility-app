@@ -6,7 +6,9 @@ from redis.exceptions import RedisError
 
 from app.config import settings
 
-redis = Redis.from_url(settings.redis_url, decode_responses=True)
+redis = Redis.from_url(
+    settings.redis_url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2,
+)
 ROTATE = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
