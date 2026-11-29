@@ -206,6 +206,90 @@ async def create_meter(
     )
 
 
+@router.get("/nearby", response_model=ResponseModel[list[MeterListResponse]])
+async def get_nearby_meters(
+    lat: float = Query(..., ge=-90, le=90, description="Latitude"),
+    lng: float = Query(..., ge=-180, le=180, description="Longitude"),
+    radius: float = Query(1000, ge=0, description="Radius in meters"),
+    limit: int = Query(20, ge=1, le=100, description="Maximum number of results"),
+    current_user: User = Depends(require_manager_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get meters within a specified radius of given coordinates."""
+    # Create a point from the given coordinates
+    point = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
+
+    # Query meters within radius
+    query = select(Meter).where(
+        and_(
+            Meter.coordinates.isnot(None),
+            func.ST_DWithin(Meter.coordinates, point, radius)
+        )
+    ).limit(limit)
+
+    result = await db.execute(query)
+    meters = result.scalars().all()
+
+    return ResponseModel(
+        data=[
+            MeterListResponse(
+                id=meter.id,
+                serial_number=meter.serial_number,
+                address=meter.address,
+                meter_type=(MeterType(meter.meter_type) if isinstance(meter.meter_type, str) else meter.meter_type),
+                priority=(MeterPriority(meter.priority) if isinstance(meter.priority, str) else meter.priority),
+                status=(MeterStatus(meter.status) if isinstance(meter.status, str) else meter.status),
+                location=(
+                    (lambda p: Location(latitude=float(p.y), longitude=float(p.x)))(to_shape(meter.coordinates))
+                    if meter.coordinates else None
+                ),
+                created_at=meter.created_at
+            ) for meter in meters
+        ]
+    )
+
+
+@router.get("/unassigned", response_model=ResponseModel[list[MeterListResponse]])
+async def get_unassigned_meters(
+    current_user: User = Depends(require_manager_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get meters that are not currently assigned."""
+    # Subquery to get meters with active assignments
+    assigned_meters = select(MeterAssignment.meter_id).where(
+        MeterAssignment.status.in_(["pending", "in_progress"])
+    ).distinct()
+
+    # Get unassigned meters
+    query = select(Meter).where(
+        and_(
+            ~Meter.id.in_(assigned_meters),
+            Meter.status == MeterStatus.ACTIVE
+        )
+    )
+
+    result = await db.execute(query)
+    meters = result.scalars().all()
+
+    return ResponseModel(
+        data=[
+            MeterListResponse(
+                id=meter.id,
+                serial_number=meter.serial_number,
+                address=meter.address,
+                meter_type=meter.meter_type,
+                priority=meter.priority,
+                status=meter.status,
+                location=(
+                    (lambda p: Location(latitude=float(p.y), longitude=float(p.x)))(to_shape(meter.coordinates))
+                    if meter.coordinates else None
+                ),
+                created_at=meter.created_at
+            ) for meter in meters
+        ]
+    )
+
+
 @router.get("/{meter_id}", response_model=ResponseModel[MeterResponse])
 async def get_meter(
     meter_id: str,
@@ -335,87 +419,3 @@ async def delete_meter(
     await db.commit()
     
     return ResponseModel(message="Meter deleted successfully")
-
-
-@router.get("/nearby", response_model=ResponseModel[list[MeterListResponse]])
-async def get_nearby_meters(
-    lat: float = Query(..., ge=-90, le=90, description="Latitude"),
-    lng: float = Query(..., ge=-180, le=180, description="Longitude"),
-    radius: float = Query(1000, ge=0, description="Radius in meters"),
-    limit: int = Query(20, ge=1, le=100, description="Maximum number of results"),
-    current_user: User = Depends(require_manager_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Get meters within a specified radius of given coordinates."""
-    # Create a point from the given coordinates
-    point = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
-    
-    # Query meters within radius
-    query = select(Meter).where(
-        and_(
-            Meter.coordinates.isnot(None),
-            func.ST_DWithin(Meter.coordinates, point, radius)
-        )
-    ).limit(limit)
-    
-    result = await db.execute(query)
-    meters = result.scalars().all()
-    
-    return ResponseModel(
-        data=[
-            MeterListResponse(
-                id=meter.id,
-                serial_number=meter.serial_number,
-                address=meter.address,
-                meter_type=(MeterType(meter.meter_type) if isinstance(meter.meter_type, str) else meter.meter_type),
-                priority=(MeterPriority(meter.priority) if isinstance(meter.priority, str) else meter.priority),
-                status=(MeterStatus(meter.status) if isinstance(meter.status, str) else meter.status),
-                location=(
-                    (lambda p: Location(latitude=float(p.y), longitude=float(p.x)))(to_shape(meter.coordinates))
-                    if meter.coordinates else None
-                ),
-                created_at=meter.created_at
-            ) for meter in meters
-        ]
-    )
-
-
-@router.get("/unassigned", response_model=ResponseModel[list[MeterListResponse]])
-async def get_unassigned_meters(
-    current_user: User = Depends(require_manager_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Get meters that are not currently assigned."""
-    # Subquery to get meters with active assignments
-    assigned_meters = select(MeterAssignment.meter_id).where(
-        MeterAssignment.status.in_(["pending", "in_progress"])
-    ).distinct()
-    
-    # Get unassigned meters
-    query = select(Meter).where(
-        and_(
-            ~Meter.id.in_(assigned_meters),
-            Meter.status == MeterStatus.ACTIVE
-        )
-    )
-    
-    result = await db.execute(query)
-    meters = result.scalars().all()
-    
-    return ResponseModel(
-        data=[
-            MeterListResponse(
-                id=meter.id,
-                serial_number=meter.serial_number,
-                address=meter.address,
-                meter_type=meter.meter_type,
-                priority=meter.priority,
-                status=meter.status,
-                location=(
-                    (lambda p: Location(latitude=float(p.y), longitude=float(p.x)))(to_shape(meter.coordinates))
-                    if meter.coordinates else None
-                ),
-                created_at=meter.created_at
-            ) for meter in meters
-        ]
-    )

@@ -324,47 +324,6 @@ async def get_agent_stats(
     )
 
 
-@router.get("/available", response_model=ResponseModel[list[AgentListResponse]])
-async def get_available_agents(
-    current_user: User = Depends(require_manager_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Get list of available agents for assignment."""
-    result = await db.execute(
-        select(Agent)
-        .options(selectinload(Agent.user))
-        .where(
-            and_(
-                Agent.status == AgentStatus.AVAILABLE,
-                Agent.current_load < Agent.max_load
-            )
-        )
-    )
-    agents = result.scalars().all()
-    
-    return ResponseModel(
-        data=[
-            AgentListResponse(
-                id=agent.id,
-                user_id=agent.user_id,
-                current_load=agent.current_load,
-                max_load=agent.max_load,
-                status=agent.status,
-                location=Location(
-                    latitude=float(agent.location.x) if agent.location else None,
-                    longitude=float(agent.location.y) if agent.location else None
-                ) if agent.location else None,
-                created_at=agent.created_at,
-                user={
-                    "id": agent.user.id,
-                    "name": agent.user.name,
-                    "email": agent.user.email
-                } if agent.user else None
-            ) for agent in agents
-        ]
-    )
-
-
 @router.put("/me/location", response_model=ResponseModel)
 async def update_my_location(
     location: Location,

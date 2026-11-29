@@ -5,7 +5,10 @@ from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 import time
 import logging
+from uuid import uuid4
 from app.config import settings
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from app.database import engine
 from app.models import Base
 from app.api.v1.api import api_router
@@ -44,8 +47,8 @@ app = FastAPI(
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all origins for development and testing
-    allow_credentials=True,
+    allow_origins=settings.cors_origins,
+    allow_credentials=settings.cors_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -53,7 +56,7 @@ app.add_middleware(
 # Add trusted host middleware
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=["*"]  # Configure appropriately for production
+    allowed_hosts=settings.trusted_hosts
 )
 
 
@@ -72,6 +75,7 @@ async def add_process_time_header(request: Request, call_next):
 async def http_exception_handler(request: Request, exc: HTTPException):
     return JSONResponse(
         status_code=exc.status_code,
+        headers=exc.headers,
         content={
             "success": False,
             "error": exc.detail,
@@ -83,16 +87,14 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 # Fallback handler for any unhandled exceptions
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    # Log stack trace with request context for debugging
-    logger.exception("Unhandled error processing %s %s", request.method, request.url.path)
+    error_id = uuid4().hex
+    logger.error("Unhandled API error %s", error_id, exc_info=exc)
     return JSONResponse(
         status_code=500,
         content={
             "success": False,
             "error": "Internal server error",
-            "details": str(exc),
-            "method": request.method,
-            "path": request.url.path,
+            "error_id": error_id,
             "status_code": 500,
         },
     )
@@ -110,6 +112,16 @@ async def health_check():
         "timestamp": time.time(),
         "version": "1.0.0"
     }
+
+
+@app.get("/ready")
+async def readiness_check():
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT PostGIS_Version()"))
+    except (SQLAlchemyError, OSError, TimeoutError):
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+    return {"status": "ready"}
 
 
 # Root endpoint

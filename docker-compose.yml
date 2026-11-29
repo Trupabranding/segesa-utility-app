@@ -18,9 +18,13 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql://neondb_owner:npg_v7sng5AYNikI@ep-divine-boat-agnjpo0v-pooler.c-2.eu-central-1.aws.neon.tech/meter-reader-api
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL}
       - REDIS_URL=redis://redis:6379
-      - SECRET_KEY=your-secret-key-change-in-production
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY}
+      - TRUSTED_HOSTS
+      - CORS_ORIGINS
+      - CORS_ALLOW_CREDENTIALS
+      - ENABLE_ARCHIVED_APPROVALS
       - ALGORITHM=HS256
       - ACCESS_TOKEN_EXPIRE_MINUTES=15
       - REFRESH_TOKEN_EXPIRE_DAYS=7

@@ -1,17 +1,17 @@
 from pydantic_settings import BaseSettings
-from typing import Optional
-import os
+from pydantic import Field, field_validator
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
     # Database
-    database_url: str = "postgresql://neondb_owner:npg_v7sng5AYNikI@ep-divine-boat-agnjpo0v-pooler.c-2.eu-central-1.aws.neon.tech/meter-reader-api"
+    database_url: str
     
     # Redis
     redis_url: str = "redis://localhost:6379"
     
     # JWT
-    secret_key: str = "your-secret-key-change-in-production"
+    secret_key: str = Field(min_length=32)
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
@@ -24,6 +24,28 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: list = ["http://localhost:3000", "http://localhost:8000"]
     
+    cors_allow_credentials: bool = False
+    trusted_hosts: list[str] = ["localhost", "127.0.0.1", "testserver"]
+    enable_archived_approvals: bool = False
+
+    @field_validator("cors_origins", "trusted_hosts")
+    @classmethod
+    def require_explicit_entries(cls, values: list[str]) -> list[str]:
+        if any("*" in value or not value.strip() for value in values):
+            raise ValueError("Use explicit origins and hosts")
+        return values
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: str) -> str:
+        try:
+            url = make_url(value)
+        except Exception:
+            raise ValueError("Set a valid PostgreSQL DATABASE_URL") from None
+        if url.drivername not in {"postgresql", "postgresql+asyncpg"} or not url.database:
+            raise ValueError("Set a valid PostgreSQL DATABASE_URL")
+        return value
+
     # Pagination
     default_page_size: int = 20
     max_page_size: int = 100
@@ -34,6 +56,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = False
+        hide_input_in_errors = True
 
 
 settings = Settings()
