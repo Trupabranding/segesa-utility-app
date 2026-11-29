@@ -279,3 +279,11 @@ The generic meter approval queue is archived behind `ENABLE_ARCHIVED_APPROVALS=t
 No license is currently specified by this repository.
 
 Reading evidence is attached at submission and stays with the reading. Inspectors can list and view their own submissions and download their own attached photos. Managers and administrators can review readings and files. Unattached files can be deleted by managers or administrators. Older files without a verifiable uploader prefix are available to review roles.
+The archived approval queue records reviewer decisions on snapshots submitted for existing meters. Approving a snapshot records acceptance and its reviewer metadata. Meter and reading records are edited through their respective APIs. A decision can transition only from pending, and a later decision receives HTTP 409.
+
+For structured requests in the archived queue, `meter_data` supports `{"request_type":"meter_address","address":"…"}` and `{"request_type":"reading_verification","reading_id":"…"}`. Approval applies the address or verifies the submitting inspector's reading for that meter in the decision transaction. Rejection leaves live records as they were. Older untyped snapshots retain their historical review behavior.
+### Database migrations
+
+For a new PostgreSQL database, provision PostGIS (or use a database role permitted to enable it), then run `alembic upgrade head` before starting the API. Run migrations as a release step. Application startup no longer creates tables.
+
+For a database initialized by earlier versions, back it up and reconcile its schema against the baseline in a disposable copy. Once the schema has been verified to match, register the existing baseline with `alembic stamp 0001_postgis_baseline` before applying subsequent revisions. Stamping records a revision and does not alter application tables.
