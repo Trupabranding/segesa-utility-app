@@ -3,16 +3,59 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_
 from sqlalchemy.orm import selectinload
 from typing import Optional
+from uuid import UUID
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
 from app.models.meter_assignment import MeterAssignment, AssignmentStatus
 from app.models.meter import Meter
-from app.models.agent import Agent
+from app.models.agent import Agent, AgentStatus
 from app.models.user import User
 from app.schemas.meter_assignment import MeterAssignmentCreate, MeterAssignmentUpdate, MeterAssignmentResponse, MeterAssignmentListResponse, BulkAssignmentRequest
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse
 
 router = APIRouter()
+ACTIVE = (AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS, AssignmentStatus.OVERDUE)
+FINAL = (AssignmentStatus.COMPLETED, AssignmentStatus.CANCELLED)
+
+
+async def lock_meters(db: AsyncSession, ids: set[UUID]) -> None:
+    found = await db.scalars(select(Meter.id).where(Meter.id.in_(ids)).order_by(Meter.id).with_for_update())
+    if set(found) != ids:
+        raise HTTPException(status_code=404, detail="Meter not found")
+
+
+async def assigned_meters(db: AsyncSession, ids: set[UUID]) -> set[UUID]:
+    return set(await db.scalars(
+        select(MeterAssignment.meter_id).where(
+            MeterAssignment.meter_id.in_(ids), MeterAssignment.status.in_(ACTIVE)
+        )
+    ))
+
+
+def add_assignment(db, meter_id, agent, estimated_time):
+    assignment = MeterAssignment(
+        meter_id=meter_id, agent_id=agent.id, status=AssignmentStatus.PENDING,
+        estimated_time=estimated_time,
+    )
+    db.add(assignment)
+    agent.current_load = (agent.current_load or 0) + 1
+    return assignment
+
+
+async def change_status(db, assignment, new_status):
+    if assignment.status == new_status:
+        return
+    if assignment.status in FINAL or new_status == AssignmentStatus.PENDING:
+        raise HTTPException(status_code=409, detail="Invalid assignment status transition")
+    if new_status in FINAL:
+        agent = await db.scalar(
+            select(Agent).where(Agent.id == assignment.agent_id).with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        agent.current_load = max(0, (agent.current_load or 0) - 1)
+        if new_status == AssignmentStatus.COMPLETED:
+            assignment.completed_at = func.now()
+    assignment.status = new_status
 
 
 @router.get("/", response_model=ResponseModel[PaginationResponse[MeterAssignmentListResponse]])
@@ -170,54 +213,18 @@ async def create_assignment(
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new meter assignment."""
-    # Verify meter exists
-    meter_result = await db.execute(select(Meter).where(Meter.id == assignment_data.meter_id))
-    meter = meter_result.scalar_one_or_none()
-    
-    if not meter:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Meter not found"
-        )
-    
-    # Verify agent exists
-    agent_result = await db.execute(select(Agent).where(Agent.id == assignment_data.agent_id))
-    agent = agent_result.scalar_one_or_none()
-    
-    if not agent:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Agent not found"
-        )
-    
-    # Check if meter is already assigned
-    existing_assignment = await db.execute(
-        select(MeterAssignment).where(
-            and_(
-                MeterAssignment.meter_id == assignment_data.meter_id,
-                MeterAssignment.status.in_([AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS])
-            )
-        )
-    )
-    if existing_assignment.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Meter is already assigned"
-        )
-    
-    # Create assignment
-    new_assignment = MeterAssignment(
-        meter_id=assignment_data.meter_id,
-        agent_id=assignment_data.agent_id,
-        status=AssignmentStatus.PENDING,
-        estimated_time=assignment_data.estimated_time
-    )
-    
-    db.add(new_assignment)
-    
-    # Update agent's current load
-    agent.current_load += 1
-    
+    meter_ids = {assignment_data.meter_id}
+    await lock_meters(db, meter_ids)
+    if await assigned_meters(db, meter_ids):
+        raise HTTPException(status_code=409, detail="Meter is already assigned")
+
+    agent = await db.scalar(select(Agent).where(Agent.id == assignment_data.agent_id).with_for_update())
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    if (agent.current_load or 0) >= agent.max_load:
+        raise HTTPException(status_code=409, detail="Agent has reached assignment capacity")
+
+    new_assignment = add_assignment(db, assignment_data.meter_id, agent, assignment_data.estimated_time)
     await db.commit()
     await db.refresh(new_assignment)
     
@@ -243,74 +250,35 @@ async def bulk_assign(
     db: AsyncSession = Depends(get_db)
 ):
     """Bulk assign meters to agents."""
-    # Verify all meters exist
-    for meter_id in bulk_data.meter_ids:
-        meter_result = await db.execute(select(Meter).where(Meter.id == meter_id))
-        if not meter_result.scalar_one_or_none():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Meter {meter_id} not found"
-            )
-    
-    # If specific agent is provided, verify they exist
+    meter_ids = set(bulk_data.meter_ids)
+    await lock_meters(db, meter_ids)
+    existing = await assigned_meters(db, meter_ids)
+    pending = [meter_id for meter_id in dict.fromkeys(bulk_data.meter_ids) if meter_id not in existing]
+
+    query = select(Agent).order_by(Agent.id).with_for_update()
     if bulk_data.agent_id:
-        agent_result = await db.execute(select(Agent).where(Agent.id == bulk_data.agent_id))
-        if not agent_result.scalar_one_or_none():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Agent not found"
-            )
-    
-    # Get available agents if no specific agent provided
-    if not bulk_data.agent_id:
-        available_agents = await db.execute(
-            select(Agent).where(
-                and_(
-                    Agent.status == "available",
-                    Agent.current_load < Agent.max_load
-                )
-            )
-        )
-        agents = available_agents.scalars().all()
-        if not agents:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="No available agents found"
-            )
-    
+        query = query.where(Agent.id == bulk_data.agent_id)
+    else:
+        query = query.where(Agent.status == AgentStatus.AVAILABLE)
+    agents = (await db.scalars(query)).all()
+    if bulk_data.agent_id and not agents:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    remaining = sum(max(0, agent.max_load - (agent.current_load or 0)) for agent in agents)
+    if len(pending) > remaining:
+        raise HTTPException(status_code=409, detail="Not enough assignment capacity")
+
     assignments_created = 0
-    
-    for meter_id in bulk_data.meter_ids:
-        # Check if meter is already assigned
-        existing_assignment = await db.execute(
-            select(MeterAssignment).where(
-                and_(
-                    MeterAssignment.meter_id == meter_id,
-                    MeterAssignment.status.in_([AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS])
-                )
-            )
-        )
-        if existing_assignment.scalar_one_or_none():
-            continue  # Skip already assigned meters
-        
-        # Select agent (round-robin if no specific agent)
-        if bulk_data.agent_id:
-            agent_id = bulk_data.agent_id
-        else:
-            # Simple round-robin assignment
-            agent_id = agents[assignments_created % len(agents)].id
-        
-        # Create assignment
-        new_assignment = MeterAssignment(
-            meter_id=meter_id,
-            agent_id=agent_id,
-            status=AssignmentStatus.PENDING,
-            estimated_time=bulk_data.estimated_time
-        )
-        
-        db.add(new_assignment)
-        assignments_created += 1
-    
+    available = [agent for agent in agents if (agent.current_load or 0) < agent.max_load]
+    pending.reverse()
+    while pending:
+        for agent in available:
+            if not pending:
+                break
+            add_assignment(db, pending.pop(), agent, bulk_data.estimated_time)
+            assignments_created += 1
+        available = [agent for agent in available if agent.current_load < agent.max_load]
+
     await db.commit()
     
     return ResponseModel(
@@ -320,13 +288,13 @@ async def bulk_assign(
 
 @router.put("/{assignment_id}", response_model=ResponseModel[MeterAssignmentResponse])
 async def update_assignment(
-    assignment_id: str,
+    assignment_id: UUID,
     assignment_update: MeterAssignmentUpdate,
     current_user: User = Depends(require_manager_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
     """Update an assignment."""
-    result = await db.execute(select(MeterAssignment).where(MeterAssignment.id == assignment_id))
+    result = await db.execute(select(MeterAssignment).where(MeterAssignment.id == assignment_id).with_for_update())
     assignment = result.scalar_one_or_none()
     
     if not assignment:
@@ -335,21 +303,12 @@ async def update_assignment(
             detail="Assignment not found"
         )
     
-    # Update fields
-    update_data = assignment_update.dict(exclude_unset=True)
+    update_data = assignment_update.model_dump(exclude_unset=True, exclude={"status"})
+    if assignment_update.status is not None:
+        await change_status(db, assignment, assignment_update.status)
     for field, value in update_data.items():
         setattr(assignment, field, value)
-    
-    # If status is being updated to completed, set completion time
-    if assignment_update.status == AssignmentStatus.COMPLETED and not assignment.completed_at:
-        assignment.completed_at = func.now()
-        
-        # Update agent's current load
-        agent_result = await db.execute(select(Agent).where(Agent.id == assignment.agent_id))
-        agent = agent_result.scalar_one_or_none()
-        if agent and agent.current_load > 0:
-            agent.current_load -= 1
-    
+
     await db.commit()
     await db.refresh(assignment)
     
@@ -420,7 +379,7 @@ async def get_agent_assignments(
 
 @router.put("/me/{assignment_id}/status", response_model=ResponseModel)
 async def update_my_assignment_status(
-    assignment_id: str,
+    assignment_id: UUID,
     status: AssignmentStatus,
     completion_notes: Optional[str] = None,
     current_agent: Agent = Depends(get_current_agent),
@@ -433,7 +392,7 @@ async def update_my_assignment_status(
                 MeterAssignment.id == assignment_id,
                 MeterAssignment.agent_id == current_agent.id
             )
-        )
+        ).with_for_update()
     )
     assignment = result.scalar_one_or_none()
     
@@ -443,16 +402,11 @@ async def update_my_assignment_status(
             detail="Assignment not found"
         )
     
-    assignment.status = status
-    
-    if status == AssignmentStatus.COMPLETED:
-        assignment.completed_at = func.now()
+    was_complete = assignment.status == AssignmentStatus.COMPLETED
+    await change_status(db, assignment, status)
+    if status == AssignmentStatus.COMPLETED and not was_complete:
         assignment.completion_notes = completion_notes
-        
-        # Update agent's current load
-        if current_agent.current_load > 0:
-            current_agent.current_load -= 1
-    
+
     await db.commit()
     
     return ResponseModel(message="Assignment status updated successfully")
