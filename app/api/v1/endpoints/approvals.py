@@ -2,18 +2,62 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update
 from sqlalchemy.orm import selectinload
-from typing import Optional
+from typing import Optional, Literal, Annotated
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 import uuid
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
 from app.models.meter_approval_request import MeterApprovalRequest, ApprovalStatus
 from app.models.meter import Meter
+from app.models.meter_reading import MeterReading
 from app.models.agent import Agent
 from app.models.user import User
 from app.schemas.meter_approval_request import MeterApprovalRequestCreate, MeterApprovalRequestUpdate, MeterApprovalRequestResponse, MeterApprovalRequestListResponse
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse
 
 router = APIRouter()
+
+
+class MeterAddressChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_type: Literal["meter_address"]
+    address: str = Field(min_length=1)
+
+
+class ReadingVerification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_type: Literal["reading_verification"]
+    reading_id: uuid.UUID
+
+
+approval_change = TypeAdapter(
+    Annotated[MeterAddressChange | ReadingVerification, Field(discriminator="request_type")]
+)
+
+
+def parse_change(meter_data):
+    if "request_type" not in meter_data:
+        return None
+    try:
+        return approval_change.validate_python(meter_data)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Invalid approval change") from exc
+
+
+async def apply_change(db, request):
+    change = parse_change(request.meter_data)
+    if isinstance(change, MeterAddressChange):
+        await db.execute(update(Meter).where(Meter.id == request.meter_id).values(address=change.address))
+    elif isinstance(change, ReadingVerification):
+        reading = await db.scalar(
+            update(MeterReading).where(
+                MeterReading.id == change.reading_id,
+                MeterReading.meter_id == request.meter_id,
+                MeterReading.agent_id == request.agent_id,
+            ).values(verified=True).returning(MeterReading.id)
+        )
+        if reading is None:
+            raise HTTPException(status_code=422, detail="Reading does not match the submitted meter and inspector")
 
 
 @router.get("/", response_model=ResponseModel[PaginationResponse[MeterApprovalRequestListResponse]])
@@ -111,6 +155,8 @@ async def create_approval_request(
             detail="Meter not found"
         )
     
+    parse_change(request_data.meter_data)
+
     # Create approval request
     new_request = MeterApprovalRequest(
         meter_id=request_data.meter_id,
@@ -241,15 +287,18 @@ async def record_decision(
             review_notes=review_notes,
             reviewed_at=func.now(),
         )
-        .returning(MeterApprovalRequest.id)
+        .returning(MeterApprovalRequest)
     )
-    if result.scalar_one_or_none() is None:
+    request = result.scalar_one_or_none()
+    if request is None:
         exists = await db.scalar(
             select(MeterApprovalRequest.id).where(MeterApprovalRequest.id == request_id)
         )
         if exists is None:
             raise HTTPException(status_code=404, detail="Approval request not found")
         raise HTTPException(status_code=409, detail="Request is not pending approval")
+    if decision == ApprovalStatus.APPROVED:
+        await apply_change(db, request)
     await db.commit()
 
 
