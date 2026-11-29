@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 from app.models import Agent, MeterReading
 from app.models.user import UserRole
@@ -27,6 +27,10 @@ def stored_file(filename: str) -> Path:
     if path.name != filename or path.is_symlink() or not path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return path
+
+
+async def lock_evidence(db: AsyncSession, filename: str) -> None:
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(filename, 0))))
 
 
 def save_photo(content: bytes, declared_type: str | None, owner_id: UUID) -> str:
@@ -83,6 +87,8 @@ async def get_file(
     db: AsyncSession = Depends(get_db),
 ):
     if current_user.role == UserRole.AGENT:
+        if not filename.startswith(f"{current_user.id.hex}-"):
+            raise HTTPException(status_code=404, detail="File not found")
         reading_id = await db.scalar(
             select(MeterReading.id)
             .join(Agent, MeterReading.agent_id == Agent.id)
@@ -95,7 +101,19 @@ async def get_file(
 
 
 @router.delete("/{filename}", response_model=ResponseModel)
-async def delete_file(filename: str, current_user: User = Depends(require_manager_or_admin)):
+async def delete_file(
+    filename: str,
+    current_user: User = Depends(require_manager_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await lock_evidence(db, filename)
+    linked = await db.scalar(
+        select(MeterReading.id)
+        .where(MeterReading.photo_url == f"/api/v1/files/{filename}")
+        .limit(1)
+    )
+    if linked is not None:
+        raise HTTPException(status_code=409, detail="This photo is attached to a reading")
     path = stored_file(filename)
     await run_in_threadpool(path.unlink, missing_ok=True)
     return ResponseModel(message="File deleted successfully")

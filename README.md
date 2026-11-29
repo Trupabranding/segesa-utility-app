@@ -277,3 +277,5 @@ The generic meter approval queue is archived behind `ENABLE_ARCHIVED_APPROVALS=t
 ## License
 
 No license is currently specified by this repository.
+
+Reading evidence is attached at submission and stays with the reading. Inspectors can list and view their own submissions and download their own attached photos. Managers and administrators can review readings and files. Unattached files can be deleted by managers or administrators. Older files without a verifiable uploader prefix are available to review roles.
