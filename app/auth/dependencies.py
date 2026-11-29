@@ -5,6 +5,7 @@ from sqlalchemy import select
 from typing import Optional
 from app.database import get_db
 from app.auth.jwt import verify_access_token
+from app.auth.sessions import session_exists
 from app.models.user import User, UserRole, UserStatus
 from app.models.agent import Agent
 from app.schemas.user import TokenData
@@ -13,21 +14,26 @@ from app.schemas.user import TokenData
 security = HTTPBearer()
 
 
-async def get_current_user(
+async def get_access_claims(
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: AsyncSession = Depends(get_db)
-) -> User:
-    """Get the current authenticated user."""
+) -> TokenData:
     token = credentials.credentials
     token_data = verify_access_token(token)
     
-    if token_data is None:
+    if token_data is None or not token_data.session_id or not await session_exists(token_data.session_id):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
     
+    return token_data
+
+
+async def get_current_user(
+    token_data: TokenData = Depends(get_access_claims),
+    db: AsyncSession = Depends(get_db),
+) -> User:
     # Get user from database
     result = await db.execute(select(User).where(User.id == token_data.user_id))
     user = result.scalar_one_or_none()

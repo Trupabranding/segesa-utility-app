@@ -1,4 +1,5 @@
 from pydantic_settings import BaseSettings
+from typing import Literal
 from pydantic import Field, field_validator
 from sqlalchemy.engine import make_url
 
@@ -12,9 +13,11 @@ class Settings(BaseSettings):
     
     # JWT
     secret_key: str = Field(min_length=32)
-    algorithm: str = "HS256"
-    access_token_expire_minutes: int = 15
-    refresh_token_expire_days: int = 7
+    algorithm: Literal["HS256"] = "HS256"
+    jwt_issuer: str = "segesa-meter-api"
+    jwt_audience: str = "segesa-meter-clients"
+    access_token_expire_minutes: int = Field(default=15, ge=1, le=15)
+    refresh_token_expire_days: int = Field(default=7, ge=1, le=7)
     
     # File Upload
     upload_dir: str = "uploads"

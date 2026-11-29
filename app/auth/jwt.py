@@ -1,5 +1,5 @@
-from datetime import datetime, timedelta
-from typing import Optional
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from app.config import settings
@@ -20,71 +20,72 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    """Create a JWT access token."""
-    to_encode = data.copy()
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=settings.access_token_expire_minutes)
-    
-    to_encode.update({"exp": expire, "type": "access"})
-    encoded_jwt = jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
-    return encoded_jwt
+def issue_token(data: dict, token_type: str, lifetime: timedelta) -> str:
+    now = datetime.now(timezone.utc)
+    claims = {
+        **data,
+        "iss": settings.jwt_issuer,
+        "aud": settings.jwt_audience,
+        "iat": int(now.timestamp()),
+        "nbf": int(now.timestamp()),
+        "exp": int((now + lifetime).timestamp()),
+        "type": token_type,
+    }
+    return jwt.encode(claims, settings.secret_key, algorithm=settings.algorithm)
+
+
+def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
+    lifetime = expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
+    return issue_token(data, "access", lifetime)
 
 
 def create_refresh_token(data: dict) -> str:
-    """Create a JWT refresh token."""
-    to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(days=settings.refresh_token_expire_days)
-    to_encode.update({"exp": expire, "type": "refresh"})
-    encoded_jwt = jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
-    return encoded_jwt
+    return issue_token(data, "refresh", timedelta(days=settings.refresh_token_expire_days))
 
 
-def verify_token(token: str) -> Optional[TokenData]:
-    """Verify and decode a JWT token."""
+def verify_token(token: str, expected_type: str) -> TokenData | None:
     try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
-        user_id: str = payload.get("sub")
-        email: str = payload.get("email")
-        role: str = payload.get("role")
-        
-        if user_id is None or email is None:
-            return None
-            
-        return TokenData(
-            user_id=user_id,
-            email=email,
-            role=UserRole(role) if role else None
+        claims = jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[settings.algorithm],
+            issuer=settings.jwt_issuer,
+            audience=settings.jwt_audience,
+            options={f"require_{claim}": True for claim in ("iss", "aud", "sub", "iat", "nbf", "exp")},
         )
-    except JWTError:
-        return None
-
-
-def verify_access_token(token: str) -> Optional[TokenData]:
-    """Verify and decode an access token specifically."""
-    try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
-        token_type = payload.get("type")
-        
-        if token_type != "access":
+        if claims.get("type") != expected_type:
             return None
-            
-        return verify_token(token)
-    except JWTError:
-        return None
-
-
-def verify_refresh_token(token: str) -> Optional[TokenData]:
-    """Verify and decode a refresh token specifically."""
-    try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
-        token_type = payload.get("type")
-        
-        if token_type != "refresh":
+        if any(type(claims[name]) is not int for name in ("iat", "nbf", "exp")):
             return None
-            
-        return verify_token(token)
-    except JWTError:
+        now = int(datetime.now(timezone.utc).timestamp())
+        if not claims["iat"] <= claims["nbf"] <= now < claims["exp"]:
+            return None
+        session_id = claims["sid"]
+        if not isinstance(session_id, str) or UUID(session_id).hex != session_id:
+            return None
+        refresh_id = claims.get("jti")
+        if expected_type == "refresh":
+            if not isinstance(refresh_id, str) or UUID(refresh_id).hex != refresh_id:
+                return None
+        elif "jti" in claims:
+            return None
+        email = claims["email"]
+        if not isinstance(email, str) or not email:
+            return None
+        return TokenData(
+            session_id=session_id,
+            refresh_id=refresh_id,
+            user_id=UUID(claims["sub"]),
+            email=email,
+            role=UserRole(claims["role"]),
+        )
+    except (JWTError, KeyError, ValueError, TypeError, AttributeError):
         return None
+
+
+def verify_access_token(token: str) -> TokenData | None:
+    return verify_token(token, "access")
+
+
+def verify_refresh_token(token: str) -> TokenData | None:
+    return verify_token(token, "refresh")
