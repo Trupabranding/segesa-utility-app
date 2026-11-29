@@ -10,7 +10,6 @@ from app.config import settings
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.database import engine
-from app.models import Base
 from app.api.v1.api import api_router
 
 # Configure logging
@@ -23,11 +22,6 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting up Utility Meter API...")
     
-    # Create database tables
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    
-    logger.info("Database tables created successfully")
     yield
     
     # Shutdown
