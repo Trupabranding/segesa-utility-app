@@ -54,6 +54,8 @@ def verify_token(token: str) -> Optional[TokenData]:
             return None
             
         return TokenData(
+            session_id=payload.get("sid"),
+            refresh_id=payload.get("jti"),
             user_id=user_id,
             email=email,
             role=UserRole(role) if role else None

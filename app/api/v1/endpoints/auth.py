@@ -4,9 +4,11 @@ from sqlalchemy import select
 from datetime import datetime
 from app.database import get_db
 from app.auth.jwt import verify_password, get_password_hash, create_access_token, create_refresh_token, verify_refresh_token
-from app.auth.dependencies import get_current_user, require_admin
+from app.auth.dependencies import get_current_user, require_admin, get_access_claims
+from app.auth.sessions import create_session, rotate_session, revoke_session
+from app.config import settings
 from app.models.user import User, UserRole, UserStatus
-from app.schemas.user import UserLogin, UserCreate, Token, UserResponse
+from app.schemas.user import UserLogin, UserCreate, Token, UserResponse, RefreshRequest, TokenData
 from app.schemas.common import ResponseModel
 
 router = APIRouter()
@@ -45,14 +47,16 @@ async def login(
         "role": user.role.value
     }
     
+    session_id, refresh_id = await create_session()
+    token_data["sid"] = session_id
     access_token = create_access_token(token_data)
-    refresh_token = create_refresh_token(token_data)
+    refresh_token = create_refresh_token({**token_data, "jti": refresh_id})
     
     return ResponseModel(
         data=Token(
             access_token=access_token,
             refresh_token=refresh_token,
-            expires_in=15 * 60  # 15 minutes in seconds
+            expires_in=settings.access_token_expire_minutes * 60
         ),
         message="Login successful"
     )
@@ -112,13 +116,13 @@ async def register(
 
 @router.post("/refresh", response_model=ResponseModel[Token])
 async def refresh_token(
-    refresh_token: str,
+    request: RefreshRequest,
     db: AsyncSession = Depends(get_db)
 ):
     """Refresh access token using refresh token."""
-    token_data = verify_refresh_token(refresh_token)
+    token_data = verify_refresh_token(request.refresh_token)
     
-    if not token_data:
+    if not token_data or not token_data.session_id or not token_data.refresh_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token"
@@ -141,24 +145,24 @@ async def refresh_token(
         "role": user.role.value
     }
     
+    replacement = await rotate_session(token_data.session_id, token_data.refresh_id)
+    token_data_dict["sid"] = token_data.session_id
     new_access_token = create_access_token(token_data_dict)
-    new_refresh_token = create_refresh_token(token_data_dict)
+    new_refresh_token = create_refresh_token({**token_data_dict, "jti": replacement})
     
     return ResponseModel(
         data=Token(
             access_token=new_access_token,
             refresh_token=new_refresh_token,
-            expires_in=15 * 60  # 15 minutes in seconds
+            expires_in=settings.access_token_expire_minutes * 60
         ),
         message="Token refreshed successfully"
     )
 
 
 @router.post("/logout", response_model=ResponseModel)
-async def logout(current_user: User = Depends(get_current_user)):
-    """Logout user (client should discard tokens)."""
-    # In a more sophisticated implementation, you might want to blacklist the token
-    # For now, we'll just return a success message
+async def logout(claims: TokenData = Depends(get_access_claims)):
+    await revoke_session(claims.session_id)
     return ResponseModel(message="Logout successful")
 
 

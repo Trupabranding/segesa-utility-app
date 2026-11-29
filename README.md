@@ -277,3 +277,5 @@ The generic meter approval queue is archived behind `ENABLE_ARCHIVED_APPROVALS=t
 ## License
 
 No license is currently specified by this repository.
+
+Authentication sessions require Redis. Refresh with `POST /api/v1/auth/refresh` and JSON `{"refresh_token":"…"}`, then replace both tokens returned by the server. Logout uses the current bearer access token and invalidates its session. Clients must sign in again after upgrading from the previous token format. Update clients that send refresh tokens as query parameters before rolling out this change.

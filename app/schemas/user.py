@@ -65,7 +65,13 @@ class Token(BaseModel):
     expires_in: int
 
 
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
 class TokenData(BaseModel):
+    session_id: Optional[str] = None
+    refresh_id: Optional[str] = None
     user_id: Optional[UUID] = None
     email: Optional[str] = None
     role: Optional[UserRole] = None
