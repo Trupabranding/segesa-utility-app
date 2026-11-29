@@ -277,3 +277,5 @@ The generic meter approval queue is archived behind `ENABLE_ARCHIVED_APPROVALS=t
 ## License
 
 No license is currently specified by this repository.
+
+Inspector clients can send an optional `client_reading_id` UUID with a reading. Generate it once when saving locally and reuse it across retries. A retry by the same inspector for the same meter returns the existing reading without changing it. Use the correction workflow for edits. Clients omitting the ID retain the existing create behavior.

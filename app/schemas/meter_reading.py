@@ -13,6 +13,7 @@ class MeterReadingBase(BaseModel):
 
 class MeterReadingCreate(MeterReadingBase):
     meter_id: UUID
+    client_reading_id: Optional[UUID] = None
     photo_url: Optional[str] = None
     reading_timestamp: datetime
 
