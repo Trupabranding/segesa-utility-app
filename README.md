@@ -270,7 +270,9 @@ docker-compose.yml
 
 ## Security Notice
 
-The repository contains environment values in `docker-compose.yml`. Before deployment, rotate secrets and credentials, remove sensitive defaults, and provide them through an external secret or environment-variable mechanism.
+Set `DATABASE_URL` and `SECRET_KEY` through the deployment environment before starting the service. The signing key must contain at least 32 characters and should be randomly generated. Rotate credentials and signing keys from earlier revisions before deploying. Set `TRUSTED_HOSTS` and `CORS_ORIGINS` as JSON arrays for the deployment domains. Set `CORS_ALLOW_CREDENTIALS` only for clients that require it. Use `/health` for liveness and `/ready` for PostgreSQL/PostGIS readiness.
+
+The generic meter approval queue is archived behind `ENABLE_ARCHIVED_APPROVALS=true`. The previous implementation of general document uploads is retained in Git at `d8818ac`; the route reports that uploads are archived. The existing frontend meter approval screen depends on the legacy queue. Keep the flag enabled in deployments that still depend on that screen until the SEGESA workflow is ready.
 
 ## License
 

@@ -275,9 +275,7 @@ async def export_report(
             detail=f"Invalid format: {format}"
         )
     
-    # For now, just return a success message
-    # In a real implementation, you would generate and return the actual report file
-    
-    return ResponseModel(
-        message=f"Report '{report_type}' exported successfully in {format} format"
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="Report file export is not implemented",
     )

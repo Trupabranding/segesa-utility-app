@@ -3,6 +3,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from typing import Optional
+from uuid import UUID
+from geoalchemy2.shape import to_shape
+from app.models.meter_assignment import AssignmentStatus, MeterAssignment
+from app.api.v1.endpoints.files import stored_file
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
 from app.models.meter_reading import MeterReading
@@ -15,11 +19,38 @@ from app.schemas.common import ResponseModel, PaginationParams, PaginationRespon
 router = APIRouter()
 
 
+def scope_readings(query, user: User):
+    if user.role == UserRole.AGENT:
+        return query.where(
+            MeterReading.agent_id.in_(select(Agent.id).where(Agent.user_id == user.id))
+        )
+    return query
+
+
+async def update_meter_summary(db: AsyncSession, meter: Meter) -> None:
+    await db.flush()
+    latest_value = await db.scalar(
+        select(MeterReading.reading_value)
+        .where(MeterReading.meter_id == meter.id)
+        .order_by(MeterReading.reading_timestamp.desc(), MeterReading.created_at.desc(), MeterReading.id.desc())
+        .limit(1)
+    )
+    if latest_value is not None:
+        meter.last_reading = str(latest_value)
+
+
+def reading_location(reading: MeterReading) -> Location | None:
+    if reading.location is None:
+        return None
+    point = to_shape(reading.location)
+    return Location(latitude=point.y, longitude=point.x)
+
+
 @router.get("/", response_model=ResponseModel[PaginationResponse[MeterReadingListResponse]])
 async def get_readings(
     pagination: PaginationParams = Depends(),
-    meter_id: Optional[str] = Query(None, description="Filter by meter ID"),
-    agent_id: Optional[str] = Query(None, description="Filter by agent ID"),
+    meter_id: Optional[UUID] = Query(None, description="Filter by meter ID"),
+    agent_id: Optional[UUID] = Query(None, description="Filter by agent ID"),
     verified: Optional[bool] = Query(None, description="Filter by verification status"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
@@ -40,13 +71,14 @@ async def get_readings(
     if verified is not None:
         query = query.where(MeterReading.verified == verified)
     
+    query = scope_readings(query, current_user)
+
     # Get total count
-    count_query = select(MeterReading).where(query.whereclause) if query.whereclause else select(MeterReading)
-    total_result = await db.execute(count_query)
-    total = len(total_result.scalars().all())
+    count_query = select(func.count()).select_from(query.subquery())
+    total = (await db.execute(count_query)).scalar_one()
     
     # Apply pagination and ordering
-    query = query.order_by(MeterReading.created_at.desc()).offset(
+    query = query.order_by(MeterReading.created_at.desc(), MeterReading.id.desc()).offset(
         (pagination.page - 1) * pagination.limit
     ).limit(pagination.limit)
     
@@ -101,7 +133,7 @@ async def create_reading(
 ):
     """Submit a new meter reading."""
     # Verify meter exists
-    meter_result = await db.execute(select(Meter).where(Meter.id == reading_data.meter_id))
+    meter_result = await db.execute(select(Meter).where(Meter.id == reading_data.meter_id).with_for_update())
     meter = meter_result.scalar_one_or_none()
     
     if not meter:
@@ -110,6 +142,25 @@ async def create_reading(
             detail="Meter not found"
         )
     
+    assignment = await db.scalar(
+        select(MeterAssignment.id).where(
+            MeterAssignment.meter_id == meter.id,
+            MeterAssignment.agent_id == current_agent.id,
+            MeterAssignment.status.in_([
+                AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS, AssignmentStatus.OVERDUE
+            ]),
+        ).limit(1)
+    )
+    if assignment is None:
+        raise HTTPException(status_code=403, detail="Meter is not assigned to this agent")
+
+    if reading_data.photo_url:
+        prefix = f"/api/v1/files/{current_agent.user_id.hex}-"
+        filename = reading_data.photo_url.removeprefix(prefix)
+        if filename == reading_data.photo_url or "/" in filename or "\\" in filename:
+            raise HTTPException(status_code=422, detail="Use an evidence photo uploaded by this agent")
+        stored_file(reading_data.photo_url.rsplit("/", 1)[-1])
+
     # Create reading
     new_reading = MeterReading(
         meter_id=reading_data.meter_id,
@@ -127,12 +178,9 @@ async def create_reading(
         )
     
     db.add(new_reading)
+    await update_meter_summary(db, meter)
     await db.commit()
     await db.refresh(new_reading)
-    
-    # Update meter's last reading
-    meter.last_reading = str(reading_data.reading_value)
-    await db.commit()
     
     return ResponseModel(
         data=MeterReadingResponse(
@@ -153,16 +201,13 @@ async def create_reading(
 
 @router.get("/{reading_id}", response_model=ResponseModel[MeterReadingResponse])
 async def get_reading(
-    reading_id: str,
+    reading_id: UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific meter reading by ID."""
     result = await db.execute(
-        select(MeterReading).options(
-            selectinload(MeterReading.meter),
-            selectinload(MeterReading.agent)
-        ).where(MeterReading.id == reading_id)
+        scope_readings(select(MeterReading).where(MeterReading.id == reading_id), current_user)
     )
     reading = result.scalar_one_or_none()
     
@@ -172,7 +217,6 @@ async def get_reading(
             detail="Reading not found"
         )
     
-    # All authenticated users can access
     
     return ResponseModel(
         data=MeterReadingResponse(
@@ -182,10 +226,7 @@ async def get_reading(
             reading_value=reading.reading_value,
             photo_url=reading.photo_url,
             notes=reading.notes,
-            location=Location(
-                latitude=float(reading.location.x) if reading.location else None,
-                longitude=float(reading.location.y) if reading.location else None
-            ) if reading.location else None,
+            location=reading_location(reading),
             verified=reading.verified,
             reading_timestamp=reading.reading_timestamp,
             created_at=reading.created_at
@@ -195,7 +236,7 @@ async def get_reading(
 
 @router.put("/{reading_id}", response_model=ResponseModel[MeterReadingResponse])
 async def update_reading(
-    reading_id: str,
+    reading_id: UUID,
     reading_update: MeterReadingUpdate,
     current_user: User = Depends(require_manager_or_admin),
     db: AsyncSession = Depends(get_db)
@@ -210,17 +251,21 @@ async def update_reading(
             detail="Reading not found"
         )
     
+    meter = await db.scalar(select(Meter).where(Meter.id == reading.meter_id).with_for_update())
+    await db.refresh(reading)
+
     # Update fields
     update_data = reading_update.dict(exclude_unset=True)
     for field, value in update_data.items():
         if field == "location" and value:
             # Update location
             reading.location = func.ST_SetSRID(
-                func.ST_MakePoint(value.longitude, value.latitude), 4326
+                func.ST_MakePoint(value["longitude"], value["latitude"]), 4326
             )
         else:
             setattr(reading, field, value)
     
+    await update_meter_summary(db, meter)
     await db.commit()
     await db.refresh(reading)
     
@@ -232,10 +277,7 @@ async def update_reading(
             reading_value=reading.reading_value,
             photo_url=reading.photo_url,
             notes=reading.notes,
-            location=Location(
-                latitude=float(reading.location.x) if reading.location else None,
-                longitude=float(reading.location.y) if reading.location else None
-            ) if reading.location else None,
+            location=reading_location(reading),
             verified=reading.verified,
             reading_timestamp=reading.reading_timestamp,
             created_at=reading.created_at
@@ -246,7 +288,7 @@ async def update_reading(
 
 @router.get("/meter/{meter_id}", response_model=ResponseModel[list[MeterReadingListResponse]])
 async def get_meter_readings(
-    meter_id: str,
+    meter_id: UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -261,12 +303,12 @@ async def get_meter_readings(
     
     base_query = (
         select(MeterReading)
-        .options(selectinload(MeterReading.meter), selectinload(MeterReading.agent))
+        .options(selectinload(MeterReading.meter), selectinload(MeterReading.agent).selectinload(Agent.user))
         .where(MeterReading.meter_id == meter_id)
         .order_by(MeterReading.created_at.desc())
     )
     
-    result = await db.execute(base_query)
+    result = await db.execute(scope_readings(base_query, current_user))
     readings = result.scalars().all()
     
     return ResponseModel(
@@ -298,7 +340,7 @@ async def get_meter_readings(
 
 @router.post("/{reading_id}/verify", response_model=ResponseModel)
 async def verify_reading(
-    reading_id: str,
+    reading_id: UUID,
     current_user: User = Depends(require_manager_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
