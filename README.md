@@ -278,6 +278,7 @@ The generic meter approval queue is archived behind `ENABLE_ARCHIVED_APPROVALS=t
 
 No license is currently specified by this repository.
 
+Inspector clients can send an optional `client_reading_id` UUID with a reading. Generate it once when saving locally and reuse it across retries. A retry by the same inspector for the same meter returns the existing reading without changing it. Use the correction workflow for edits. Clients omitting the ID retain the existing create behavior.
 Reading evidence is attached at submission and stays with the reading. Inspectors can list and view their own submissions and download their own attached photos. Managers and administrators can review readings and files. Unattached files can be deleted by managers or administrators. Older files without a verifiable uploader prefix are available to review roles.
 The archived approval queue records reviewer decisions on snapshots submitted for existing meters. Approving a snapshot records acceptance and its reviewer metadata. Meter and reading records are edited through their respective APIs. A decision can transition only from pending, and a later decision receives HTTP 409.
 
