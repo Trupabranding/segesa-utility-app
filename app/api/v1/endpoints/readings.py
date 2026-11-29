@@ -7,7 +7,7 @@ from typing import Optional
 from uuid import UUID
 from geoalchemy2.shape import to_shape
 from app.models.meter_assignment import AssignmentStatus, MeterAssignment
-from app.api.v1.endpoints.files import stored_file
+from app.api.v1.endpoints.files import lock_evidence, stored_file
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
 from app.models.meter_reading import MeterReading
@@ -193,7 +193,9 @@ async def create_reading(
         filename = reading_data.photo_url.removeprefix(prefix)
         if filename == reading_data.photo_url or "/" in filename or "\\" in filename:
             raise HTTPException(status_code=422, detail="Use an evidence photo uploaded by this agent")
-        stored_file(reading_data.photo_url.rsplit("/", 1)[-1])
+        stored_name = reading_data.photo_url.rsplit("/", 1)[-1]
+        await lock_evidence(db, stored_name)
+        stored_file(stored_name)
 
     values = {
         "meter_id": meter.id,
@@ -287,6 +289,8 @@ async def update_reading(
 
     # Update fields
     update_data = reading_update.dict(exclude_unset=True)
+    if "photo_url" in update_data and update_data["photo_url"] != reading.photo_url:
+        raise HTTPException(status_code=422, detail="Attached reading evidence cannot be changed")
     for field, value in update_data.items():
         if field == "location" and value:
             # Update location
