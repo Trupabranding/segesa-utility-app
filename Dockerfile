@@ -1,25 +1,33 @@
-FROM python:3.11-slim
+FROM python:3.11-slim AS build
+WORKDIR /build
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+
+FROM python:3.11-slim AS runtime
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    gcc \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
+ENV PATH="/opt/venv/bin:${PATH}" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UPLOAD_DIR=/app/uploads
 
-# Copy requirements and install Python dependencies
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq5 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 segesa \
+    && useradd --uid 10001 --gid 10001 --no-create-home segesa \
+    && install -d -o 10001 -g 10001 -m 0750 /app/uploads
 
-# Copy application code
-COPY . .
+COPY --from=build /opt/venv /opt/venv
+COPY app ./app
+COPY migrations ./migrations
+COPY alembic.ini .
 
-# Create uploads directory
-RUN mkdir -p uploads
-
-# Expose port
+USER 10001:10001
 EXPOSE 8000
-
-# Run the application
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
