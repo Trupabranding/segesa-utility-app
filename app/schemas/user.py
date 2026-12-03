@@ -20,12 +20,21 @@ class UserCreate(UserBase):
 
 
 class UserUpdate(BaseModel):
+    role: Optional[UserRole] = None
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     phone: Optional[str] = None
     department: Optional[str] = None
     region: Optional[str] = None
     status: Optional[UserStatus] = None
     permissions: Optional[Dict[str, Any]] = None
+
+
+    @field_validator("role", "status")
+    @classmethod
+    def reject_null_access_fields(cls, value):
+        if value is None:
+            raise ValueError("Role and status cannot be null")
+        return value
 
 
 class UserResponse(UserBase):
