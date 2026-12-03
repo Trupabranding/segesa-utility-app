@@ -7,6 +7,7 @@ from .meter_reading import MeterReading
 from .meter_assignment import MeterAssignment
 from .meter_approval_request import MeterApprovalRequest
 from .audit_log import AuditLog
+from .self_reading import SelfReading, SelfReadingLink
 
 __all__ = [
     "Base",
@@ -17,5 +18,7 @@ __all__ = [
     "MeterReading",
     "MeterAssignment",
     "MeterApprovalRequest",
-    "AuditLog"
+    "AuditLog",
+    "SelfReading",
+    "SelfReadingLink"
 ]
