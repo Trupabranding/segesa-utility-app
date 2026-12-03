@@ -2,6 +2,9 @@
 
 Set the Git source to Trupabranding/segesa-utility-app, branch main. Use Dockerfile build type, root build path, Dockerfile, and domain target port 8000.
 
+
+Use the [staging environment template](../.env.example) as the starting point for Dokploy runtime variables. Replace the example service hosts and domains, and supply dedicated staging credentials. For local use, copy it to `.env`.
+
 - Provision PostgreSQL with PostGIS and Redis. Configure DATABASE_URL, REDIS_URL and a newly generated SECRET_KEY in the runtime environment. Do not reuse keys from earlier deployments.
 - Set TRUSTED_HOSTS and CORS_ORIGINS as JSON arrays using the approved API host and exact web HTTPS origin. Use an internal Redis endpoint.
 - Mount a persistent volume at `/app/uploads` or the configured absolute `UPLOAD_DIR`. The API runs as UID/GID `10001:10001`; ensure the existing mounted directory and evidence files are writable or readable as appropriate before switching images. Back it up alongside PostgreSQL, including the `self-readings` subdirectory.
