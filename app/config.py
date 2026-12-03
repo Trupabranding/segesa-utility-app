@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = False
     trusted_hosts: list[str] = ["localhost", "127.0.0.1", "testserver"]
     enable_archived_approvals: bool = False
+    enable_autolectura: bool = False
 
     @field_validator("cors_origins", "trusted_hosts")
     @classmethod
