@@ -1,0 +1,10 @@
+# Dokploy API deployment
+
+Set the Git source to Trupabranding/segesa-utility-app, branch main. Use Dockerfile build type, root build path, Dockerfile, and domain target port 8000.
+
+- Provision PostgreSQL with PostGIS and Redis. Configure DATABASE_URL, REDIS_URL and a newly generated SECRET_KEY in the runtime environment. Do not reuse keys from earlier deployments.
+- Set TRUSTED_HOSTS and CORS_ORIGINS as JSON arrays using the approved API host and exact web HTTPS origin. Use an internal Redis endpoint.
+- Mount a persistent volume at /app/uploads or the configured absolute UPLOAD_DIR. Back it up alongside PostgreSQL.
+- Review the migration section of the README. Initialize a new database with the release migration step before starting the API. For an existing database, back up and verify the baseline first.
+- Use /health for liveness and /ready for PostgreSQL/PostGIS readiness. Verify Redis-dependent sign-in and logout separately.
+- Build segesa-utility-web with VITE_API_BASE_URL set to the API HTTPS origin plus /api/v1 for separate domains. Follow the web repository Dokploy guide if using shared ingress.
