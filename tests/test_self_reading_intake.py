@@ -49,3 +49,37 @@ async def test_resolve_returns_only_public_meter_fields(intake, monkeypatch):
     assert result == {"meter_serial": "serial-123", "closes_at": closes_at}
     assert response.headers["cache-control"] == "no-store"
     lookup.assert_awaited_once_with(None, intake.digest(token))
+
+
+@pytest.mark.asyncio
+async def test_repeat_submission_returns_original_receipt_without_writing(intake, monkeypatch):
+    from uuid import uuid4
+
+    link = SimpleNamespace(id=uuid4(), account_ref="A", cycle_ref="C")
+    existing = SimpleNamespace(id=uuid4(), status="pending", received_at=datetime.now(timezone.utc))
+    db = SimpleNamespace(execute=AsyncMock(), scalar=AsyncMock(return_value=existing), commit=AsyncMock())
+    monkeypatch.setattr(intake, "resolve", AsyncMock(return_value=(link, "serial")))
+    monkeypatch.setattr(intake, "throttle", AsyncMock())
+    photo = SimpleNamespace(read=AsyncMock())
+    response = Response()
+    result = await intake.submit(None, response, "token", uuid4(), 1, 1, 1, 1, photo, db)
+    assert result["receipt"] == existing.id
+    assert response.status_code == 200
+    photo.read.assert_not_awaited()
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_submission_cap_blocks_before_reading_photo(intake, monkeypatch):
+    from uuid import uuid4
+
+    link = SimpleNamespace(id=uuid4(), account_ref="A", cycle_ref="C")
+    db = SimpleNamespace(execute=AsyncMock(), scalar=AsyncMock(side_effect=[None, 3]), commit=AsyncMock())
+    monkeypatch.setattr(intake, "resolve", AsyncMock(return_value=(link, "serial")))
+    monkeypatch.setattr(intake, "throttle", AsyncMock())
+    photo = SimpleNamespace(read=AsyncMock())
+    with pytest.raises(HTTPException) as error:
+        await intake.submit(None, Response(), "token", uuid4(), 1, 1, 1, 1, photo, db)
+    assert error.value.status_code == 409
+    photo.read.assert_not_awaited()
+    db.commit.assert_not_awaited()
