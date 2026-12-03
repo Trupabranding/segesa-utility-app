@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import func, select, or_
 from typing import Optional
 from app.database import get_db
 from app.auth.dependencies import get_current_user, require_admin, require_manager_or_admin
 from app.auth.jwt import get_password_hash, verify_password
+from app.models.agent import Agent
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserListResponse, PasswordChange
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse
@@ -40,12 +41,11 @@ async def get_users(
         query = query.where(User.status == status_filter)
     
     # Get total count
-    count_query = select(User).where(query.whereclause) if query.whereclause else select(User)
-    total_result = await db.execute(count_query)
-    total = len(total_result.scalars().all())
+    count_query = select(func.count()).select_from(query.subquery())
+    total = (await db.execute(count_query)).scalar_one()
     
     # Apply pagination
-    query = query.offset((pagination.page - 1) * pagination.limit).limit(pagination.limit)
+    query = query.order_by(User.name, User.id).offset((pagination.page - 1) * pagination.limit).limit(pagination.limit)
     
     result = await db.execute(query)
     users = result.scalars().all()
@@ -121,7 +121,7 @@ async def update_user(
     db: AsyncSession = Depends(get_db)
 ):
     """Update a user (admin only)."""
-    result = await db.execute(select(User).where(User.id == user_id))
+    result = await db.execute(select(User).where(User.id == user_id).with_for_update())
     user = result.scalar_one_or_none()
     
     if not user:
@@ -130,8 +130,30 @@ async def update_user(
             detail="User not found"
         )
     
-    # Update fields
-    update_data = user_update.dict(exclude_unset=True)
+    update_data = user_update.model_dump(exclude_unset=True)
+    role = update_data.get("role", user.role)
+    account_status = update_data.get("status", user.status)
+
+    if user.role == UserRole.ADMIN and (role != user.role or account_status != user.status):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access cannot be changed from staff management",
+        )
+
+    if role == UserRole.ADMIN and user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator roles cannot be assigned from staff management",
+        )
+
+    if role == UserRole.AGENT and role != user.role:
+        agent_result = await db.execute(select(Agent.id).where(Agent.user_id == user.id))
+        if agent_result.scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Create an inspector profile before assigning the inspector role",
+            )
+
     for field, value in update_data.items():
         setattr(user, field, value)
     
@@ -179,6 +201,12 @@ async def delete_user(
             detail="User not found"
         )
     
+    if user.role == UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access cannot be changed from staff management",
+        )
+
     # Soft delete by setting status to inactive
     user.status = UserStatus.INACTIVE
     await db.commit()
