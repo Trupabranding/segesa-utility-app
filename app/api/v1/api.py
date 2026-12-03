@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import auth, users, agents, meters, readings, assignments, approvals, regions, files, reports
 
+from app.api.v1.endpoints import self_readings
 from app.config import settings
 
 api_router = APIRouter()
@@ -17,3 +18,6 @@ if settings.enable_archived_approvals:
 api_router.include_router(regions.router, prefix="/regions", tags=["Regions"])
 api_router.include_router(files.router, prefix="/files", tags=["File Management"])
 api_router.include_router(reports.router, prefix="/reports", tags=["Reports"])
+
+if settings.enable_autolectura:
+    api_router.include_router(self_readings.router, prefix="/autolectura", tags=["Autolectura"])

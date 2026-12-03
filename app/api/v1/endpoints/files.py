@@ -33,7 +33,9 @@ async def lock_evidence(db: AsyncSession, filename: str) -> None:
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(filename, 0))))
 
 
-def save_photo(content: bytes, declared_type: str | None, owner_id: UUID) -> str:
+def save_photo(
+    content: bytes, declared_type: str | None, owner_id: UUID, root: Path | None = None,
+) -> str:
     try:
         with Image.open(BytesIO(content), formats=list(IMAGE_FORMATS)) as image:
             media_type, extension = IMAGE_FORMATS[image.format]
@@ -47,7 +49,7 @@ def save_photo(content: bytes, declared_type: str | None, owner_id: UUID) -> str
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
         raise HTTPException(status_code=400, detail="Invalid image") from exc
 
-    root = Path(settings.upload_dir)
+    root = root if root is not None else Path(settings.upload_dir)
     root.mkdir(parents=True, exist_ok=True)
     filename = f"{owner_id.hex}-{uuid4()}{extension}"
     path = root / filename
