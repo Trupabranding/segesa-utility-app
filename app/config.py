@@ -29,13 +29,14 @@ class Settings(BaseSettings):
     
     cors_allow_credentials: bool = False
     trusted_hosts: list[str] = ["localhost", "127.0.0.1", "testserver"]
+    enable_api_docs: bool = False
     enable_archived_approvals: bool = False
     enable_autolectura: bool = False
 
     @field_validator("cors_origins", "trusted_hosts")
     @classmethod
     def require_explicit_entries(cls, values: list[str]) -> list[str]:
-        if any("*" in value or not value.strip() for value in values):
+        if not values or any("*" in value or not value.strip() for value in values):
             raise ValueError("Use explicit origins and hosts")
         return values
 
