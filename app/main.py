@@ -33,8 +33,9 @@ app = FastAPI(
     title="Utility Meter Reading Management System",
     description="A comprehensive API for managing utility meter readings, agents, assignments, and approvals",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.enable_api_docs else None,
+    redoc_url="/redoc" if settings.enable_api_docs else None,
+    openapi_url="/openapi.json" if settings.enable_api_docs else None,
     lifespan=lifespan
 )
 
@@ -124,7 +125,7 @@ async def root():
     return {
         "message": "Utility Meter Reading Management System API",
         "version": "1.0.0",
-        "docs": "/docs",
+        "docs": "/docs" if settings.enable_api_docs else None,
         "health": "/health"
     }
 
