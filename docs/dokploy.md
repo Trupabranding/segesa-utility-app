@@ -12,3 +12,11 @@ Use the [staging environment template](../.env.example) as the starting point fo
 - Use /health for liveness and /ready for PostgreSQL/PostGIS readiness. Verify Redis-dependent sign-in and logout separately.
 - Run Alembic as a release operation. Enable `ENABLE_AUTOLECTURA=true` only after applying the intake migration and meeting the [Autolectura prerequisites](autolectura.md).
 - Build segesa-utility-web with `NEXT_PUBLIC_API_BASE_URL` set to the API HTTPS origin plus `/api/v1` for separate domains. Follow the web repository Dokploy guide for same-origin routing.
+
+## Ingress security
+
+- Keep `localhost` and `127.0.0.1` in `TRUSTED_HOSTS` for local health checks; add the exact public API and any internal rewrite host. Do not include schemes, ports or wildcards.
+- Set `FORWARDED_ALLOW_IPS` to the verified Traefik peer IP or isolated proxy CIDR. Uvicorn reads this runtime variable; do not use `*`. Restrict direct access to port 8000 and configure Traefik to trust forwarded headers only from approved upstream proxies. Validate the client IP through both direct API and Next.js rewrite routes before rollout.
+- API documentation and OpenAPI are disabled by default. Set `ENABLE_API_DOCS=true` only for controlled development or protected staging.
+- The image health check uses loopback `/health`. Check `/ready` separately. Investigate shutdowns using Docker events and deployment history; an unhealthy status alone does not prove a restart.
+- Rotate any previously committed database credentials and signing keys that were used. Removing example values does not revoke them.
