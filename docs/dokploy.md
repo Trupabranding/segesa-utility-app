@@ -35,3 +35,8 @@ Production must use its own domains, database role, Redis credentials and signin
 ## Provider-independent security baseline
 
 SEGESA retains its existing DNS provider. Cloudflare and other external WAF services are optional production enhancements, not staging or release prerequisites. Configure HTTPS with certificate renewal, HSTS after HTTPS verification, strict host routing, private backend/data ports, trusted forwarded headers, ingress request limits and access logs in Traefik or the approved equivalent. Restrict staging access using client-approved VPN, IP allowlists or authenticated ingress, accounting for browser CORS and inspector mobile connectivity. Do not impose a browser challenge on API sync endpoints. Keep application authentication, endpoint rate limits and upload authorization independent of ingress. External volumetric DDoS mitigation remains a production infrastructure decision.
+
+
+## Optional Redis in isolated staging
+
+Set ENABLE_REDIS=false only with JWT_ISSUER=segesa-meter-api-staging and JWT_AUDIENCE=segesa-meter-clients-staging. Run exactly one application process and replica; the default Docker launcher uses one process. Session records and rate limits are kept in a bounded in-memory store, not files or PostgreSQL. Restarts reset counters and invalidate sessions. Switching storage also requires fresh sign-in; do not switch back to an old Redis session namespace without clearing old auth session keys or rotating the staging signing key. Do not expose this mode as production or horizontally scale it. Production requires ENABLE_REDIS=true and a functioning private Redis service. No automatic failover to local storage occurs when Redis is unavailable.

@@ -3,7 +3,7 @@ from typing import Literal
 import re
 from ipaddress import ip_address
 from urllib.parse import urlsplit
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from sqlalchemy.engine import make_url
 
 
@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     
     # Redis
     redis_url: str = "redis://localhost:6379"
+    enable_redis: bool = True
     
     # JWT
     secret_key: str = Field(min_length=32)
@@ -37,6 +38,13 @@ class Settings(BaseSettings):
     pgsslrootcert: str | None = None
     enable_archived_approvals: bool = False
     enable_autolectura: bool = False
+
+    @model_validator(mode="after")
+    def restrict_local_store(self):
+        if not self.enable_redis and (self.jwt_issuer != "segesa-meter-api-staging"
+                                     or self.jwt_audience != "segesa-meter-clients-staging"):
+            raise ValueError("ENABLE_REDIS=false is restricted to the staging JWT identity")
+        return self
 
     @field_validator("forwarded_allow_ips")
     @classmethod

@@ -5,10 +5,11 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.config import settings
+from app.auth.local_store import LocalStore
 
 redis = Redis.from_url(
     settings.redis_url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2,
-)
+) if settings.enable_redis else LocalStore()
 ROTATE = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
@@ -36,7 +37,10 @@ async def create_session() -> tuple[str, str]:
 async def rotate_session(session_id: str, refresh_id: str) -> str:
     replacement = uuid4().hex
     try:
-        accepted = await redis.eval(ROTATE, 1, key(session_id), refresh_id, replacement, ttl())
+        if isinstance(redis, LocalStore):
+            accepted = await redis.rotate(key(session_id), refresh_id, replacement, ttl())
+        else:
+            accepted = await redis.eval(ROTATE, 1, key(session_id), refresh_id, replacement, ttl())
     except RedisError as exc:
         raise HTTPException(status_code=503, detail="Session service unavailable") from exc
     if accepted != 1:

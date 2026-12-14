@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting up Utility Meter API...")
+    if not settings.enable_redis:
+        logger.warning("Staging local session store active; use exactly one process and replica")
     
     yield
     
