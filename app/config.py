@@ -1,5 +1,7 @@
 from pydantic_settings import BaseSettings
 from typing import Literal
+import re
+from urllib.parse import urlsplit
 from pydantic import Field, field_validator
 from sqlalchemy.engine import make_url
 
@@ -38,6 +40,42 @@ class Settings(BaseSettings):
     def require_explicit_entries(cls, values: list[str]) -> list[str]:
         if not values or any("*" in value or not value.strip() for value in values):
             raise ValueError("Use explicit origins and hosts")
+        return values
+
+    @field_validator("trusted_hosts")
+    @classmethod
+    def validate_trusted_hosts(cls, values: list[str]) -> list[str]:
+        for value in values:
+            if len(value) > 253 or not all(
+                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                for label in value.split(".")
+            ):
+                raise ValueError("TRUSTED_HOSTS requires lowercase hostnames without schemes, ports or paths")
+        return values
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_cors_origins(cls, values: list[str]) -> list[str]:
+        for value in values:
+            try:
+                parsed = urlsplit(value)
+                port = parsed.port
+                valid = (
+                    parsed.scheme in {"http", "https"}
+                    and bool(parsed.hostname)
+                    and parsed.username is None
+                    and parsed.password is None
+                    and not any(ch.isspace() for ch in value)
+                    and not parsed.path and not parsed.query and not parsed.fragment
+                    and value == f"{parsed.scheme}://{parsed.netloc}"
+                    and parsed.netloc == parsed.netloc.lower()
+                    and not any(ch in parsed.netloc for ch in ("\\", "%"))
+                    and port != 0
+                )
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError("CORS_ORIGINS requires exact HTTP(S) origins without trailing slashes or paths")
         return values
 
     @field_validator("database_url")
