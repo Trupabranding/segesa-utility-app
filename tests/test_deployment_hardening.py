@@ -81,12 +81,36 @@ async def test_readiness_checks_redis(deployment, monkeypatch, redis_available):
     async def connect():
         yield SimpleNamespace(execute=AsyncMock())
 
-    monkeypatch.setattr(deployment.engine, "connect", connect)
+    monkeypatch.setattr(deployment, "engine", SimpleNamespace(connect=connect))
     ping = AsyncMock(return_value=True) if redis_available else AsyncMock(side_effect=ConnectionError("unavailable"))
-    monkeypatch.setattr(deployment.redis, "ping", ping)
+    monkeypatch.setattr(deployment, "redis", SimpleNamespace(ping=ping))
     result = await deployment.readiness_check()
     if redis_available:
         assert result == {"status": "ready"}
     else:
         assert result.status_code == 503
     ping.assert_awaited_once()
+
+
+def test_documented_dotenv_template_loads(deployment, monkeypatch, tmp_path):
+    from pathlib import Path
+    import os
+
+    Settings = type(deployment.settings)
+    # Use the real template, not a hand-maintained copy. Remove environment
+    # overrides so CI variables cannot hide a malformed template value.
+    for key in tuple(os.environ):
+        if key.lower() in Settings.model_fields:
+            monkeypatch.delenv(key, raising=False)
+    template = Path(__file__).resolve().parents[1] / ".env.example"
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+    config = Settings(
+        _env_file=dotenv,
+        database_url="postgresql://test:test@localhost/test",
+        secret_key="test-only-key-not-for-any-deployment-123456",
+    )
+    assert config.forwarded_allow_ips == "127.0.0.1"
+    assert config.pgsslrootcert == "/etc/ssl/certs/ca-certificates.crt"
+    assert config.enable_api_docs is False
+    assert "127.0.0.1" in config.trusted_hosts
