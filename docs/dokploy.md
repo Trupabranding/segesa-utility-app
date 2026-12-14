@@ -31,3 +31,7 @@ CORS_ORIGINS=["https://meter-web.trupabranding.com"]
 ```
 
 Production must use its own domains, database role, Redis credentials and signing key. Never copy staging secrets into production. Verify the proxy trust boundary before changing FORWARDED_ALLOW_IPS.
+
+## Provider-independent security baseline
+
+SEGESA retains its existing DNS provider. Cloudflare and other external WAF services are optional production enhancements, not staging or release prerequisites. Configure HTTPS with certificate renewal, HSTS after HTTPS verification, strict host routing, private backend/data ports, trusted forwarded headers, ingress request limits and access logs in Traefik or the approved equivalent. Restrict staging access using client-approved VPN, IP allowlists or authenticated ingress, accounting for browser CORS and inspector mobile connectivity. Do not impose a browser challenge on API sync endpoints. Keep application authentication, endpoint rate limits and upload authorization independent of ingress. External volumetric DDoS mitigation remains a production infrastructure decision.
