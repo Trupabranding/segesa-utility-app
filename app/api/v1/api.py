@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import auth, users, agents, meters, readings, assignments, approvals, regions, files, reports
 
-from app.api.v1.endpoints import self_readings
+from app.api.v1.endpoints import self_readings, configurations
 from app.config import settings
 
 api_router = APIRouter()
@@ -21,3 +21,5 @@ api_router.include_router(reports.router, prefix="/reports", tags=["Reports"])
 
 if settings.enable_autolectura:
     api_router.include_router(self_readings.router, prefix="/autolectura", tags=["Autolectura"])
+
+api_router.include_router(configurations.router, prefix="/configurations", tags=["Configurations"])
