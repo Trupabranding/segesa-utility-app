@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 def email_available():
     if not all((settings.auth_smtp_host, settings.auth_smtp_username,
-                settings.auth_smtp_password, settings.auth_email_from,
+                settings.auth_smtp_password.get_secret_value(), settings.auth_email_from,
                 settings.auth_web_origin)):
         return False
     try:

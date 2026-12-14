@@ -4,7 +4,8 @@ from secrets import token_urlsafe
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator, StringConstraints
+from typing import Annotated
 from redis.exceptions import RedisError
 from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -35,11 +36,11 @@ GENERIC = {"success": True, "message": "If eligible, instructions will be sent."
 
 class RecoveryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    email: EmailStr
+    email: EmailStr = Field(max_length=255)
 
 
 class InvitationRequest(RecoveryRequest):
-    name: str = Field(min_length=1, max_length=255)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
     role: Literal["manager", "agent"]
 
 
@@ -260,3 +261,10 @@ async def capabilities(response: Response, db: AsyncSession = Depends(get_db)):
     return {"password_recovery": available and current.password_recovery,
             "staff_invitations": available and current.staff_invitations,
             "sso": False, "mfa": False, "public_registration": False}
+
+
+@router.get("/sso/providers")
+async def sso_providers(response: Response):
+    """No providers are advertised until validated OIDC is implemented."""
+    no_store(response)
+    return {"providers": []}

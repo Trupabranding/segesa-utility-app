@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func, text
 from datetime import datetime
 from hashlib import sha256
 from redis.exceptions import RedisError
@@ -108,9 +108,11 @@ async def register(
     """Provision a staff account (admin only; no public signup)."""
     if user_data.role == UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="Administrator accounts require controlled provisioning")
-    # Check if email already exists
-    result = await db.execute(select(User).where(User.email == user_data.email))
-    existing_user = result.scalar_one_or_none()
+    # Share the invitation email lock to prevent case-variant duplicate provisioning.
+    email = str(user_data.email).lower()
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:email, 0))"), {"email": email})
+    result = await db.execute(select(User).where(func.lower(User.email) == email))
+    existing_user = result.scalars().first()
     
     if existing_user:
         raise HTTPException(
@@ -121,7 +123,7 @@ async def register(
     # Create new user
     hashed_password = get_password_hash(user_data.password)
     new_user = User(
-        email=user_data.email,
+        email=email,
         password_hash=hashed_password,
         name=user_data.name,
         role=user_data.role,

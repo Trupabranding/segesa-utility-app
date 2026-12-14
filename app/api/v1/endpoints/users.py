@@ -83,7 +83,7 @@ async def get_users(
 
 @router.get("/{user_id}", response_model=ResponseModel[UserResponse])
 async def get_user(
-    user_id: str,
+    user_id: UUID,
     current_user: User = Depends(require_manager_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -156,6 +156,9 @@ async def update_user(
                 detail="Create an inspector profile before assigning the inspector role",
             )
 
+    if role != user.role or account_status != user.status:
+        user.credential_version += 1
+
     for field, value in update_data.items():
         setattr(user, field, value)
     
@@ -194,7 +197,7 @@ async def delete_user(
             detail="Cannot delete your own account"
         )
     
-    result = await db.execute(select(User).where(User.id == user_id))
+    result = await db.execute(select(User).where(User.id == user_id).with_for_update())
     user = result.scalar_one_or_none()
     
     if not user:
@@ -211,6 +214,7 @@ async def delete_user(
 
     # Soft delete by setting status to inactive
     user.status = UserStatus.INACTIVE
+    user.credential_version += 1
     await db.commit()
     
     return ResponseModel(message="User deleted successfully")

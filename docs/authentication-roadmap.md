@@ -21,10 +21,38 @@ Public registration is prohibited. Existing administrator provisioning remains r
 - Provide verified recovery procedures, audit events and session revocation on enrollment/reset/disable. Require MFA for privileged accounts after enrollment and recovery readiness have been tested. Consider WebAuthn/passkeys next.
 - Never accept an MFA flag supplied by the browser as proof.
 
-## Frontend contracts (proposed, not yet implemented)
-- POST /auth/recovery/request, POST /auth/recovery/confirm
-- POST /auth/invitations (administrator), POST /auth/invitations/accept
-- GET /auth/sso/providers, GET /auth/sso/start, GET /auth/sso/callback, POST /auth/sso/exchange
-- POST /auth/mfa/enroll, POST /auth/mfa/confirm, POST /auth/mfa/verify, POST /auth/mfa/recovery
+## Frontend contracts and implementation status
+- Implemented: POST /auth/recovery/request, POST /auth/recovery/confirm
+- Implemented: POST /auth/invitations (administrator), POST /auth/invitations/accept
+- GET /auth/capabilities and GET /auth/sso/providers (empty until SSO exists). Pending: GET /auth/sso/start, GET /auth/sso/callback, POST /auth/sso/exchange
+- Pending: POST /auth/mfa/enroll, POST /auth/mfa/confirm, POST /auth/mfa/verify, POST /auth/mfa/recovery
 
 Enable screens only when the corresponding server capabilities are available. Required infrastructure: approved email sender, verified recipient policy, identity provider tenant/client configuration, secret storage and trusted HTTPS callbacks. Integration tests must cover expiry, concurrency, replay, enumeration, authorization, SSO state/nonce/PKCE and MFA bypass attempts.
+
+
+## Local review of account lifecycle
+
+Migration 0004_account_lifecycle adds email_verified_at and account_tokens.
+Use a disposable PostgreSQL/PostGIS database. Set ENABLE_API_DOCS=true locally.
+SMTP uses implicit TLS with certificate verification (port 465 by default);
+configure AUTH_SMTP_HOST, AUTH_SMTP_USERNAME, AUTH_SMTP_PASSWORD,
+AUTH_EMAIL_FROM and AUTH_WEB_ORIGIN (exact HTTPS origin in CORS_ORIGINS).
+Transport credentials are environment secrets for now, not mutable settings.
+After confirming delivery and frontend fragment-token handling, enable the two
+policies through the administrator configuration API. Configuration presence
+does not prove SMTP delivery. Email tasks run in-process after the response;
+there is no durable outbox or automatic retry in this iteration.
+
+Invitation body: email, name, role (manager or agent). Acceptance creates a
+new active account and, for agents, an offline agent profile. Existing accounts
+are never reactivated. Recovery is limited to active accounts with verified
+email; all legacy accounts start unverified, and must be verified through a
+separately approved process before recovery can be used. Token confirmation
+body: token, new_password. No tokens are returned in API responses.
+Both operations expire and consume tokens transactionally, and a credential
+version change invalidates prior recovery tokens and authentication sessions.
+Keep public registration disabled. Do not expose SSO/MFA until fully implemented.
+
+For local integration testing, use a controlled TLS SMTP test server and HTTPS
+frontend origin, not actual staff addresses. Review concurrent consumption,
+reissue, delivery failure, and account enumeration before enabling on staging.
