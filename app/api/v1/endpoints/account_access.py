@@ -3,16 +3,16 @@ from hashlib import sha256
 from secrets import token_urlsafe
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator, StringConstraints
 from typing import Annotated
 from redis.exceptions import RedisError
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from app.auth.account_delivery import deliver, email_available
+from app.auth.account_delivery import deliver_and_record, email_available
 from app.auth.dependencies import require_admin, get_current_user
 from app.auth.jwt import get_password_hash
 from app.auth.local_store import LocalStore
@@ -153,7 +153,7 @@ async def send_recovery(email):
                                 timedelta(minutes=settings.password_reset_expiry_minutes),
                                 user_id=user.id, credential_version=user.credential_version)
             await db.commit()
-            await run_in_threadpool(deliver, user.email, "recovery", token)
+            await deliver_and_record(digest(token), user.email, "recovery", token)
         except Exception:
             await db.rollback()
             # Do not log email, tokens, password data or SQL arguments.
@@ -189,7 +189,7 @@ async def invite(payload: InvitationRequest, request: Request, response: Respons
     db.add(AuditLog(user_id=admin.id, entity_type="account_invitation", action="issue",
                     new_data={"role": payload.role}))
     await db.commit()
-    background.add_task(deliver, email, "invitation", token)
+    background.add_task(deliver_and_record, digest(token), email, "invitation", token)
     return {"success": True, "message": "Invitation accepted for delivery"}
 
 
@@ -301,7 +301,7 @@ async def verification_request(request: Request, response: Response,
                         user_id=account.id, credential_version=account.credential_version)
     recipient = account.email
     await db.commit()
-    background.add_task(deliver, recipient, "verification", token)
+    background.add_task(deliver_and_record, digest(token), recipient, "verification", token)
     return GENERIC
 
 
@@ -354,7 +354,7 @@ async def resend_invitation(payload: RecoveryRequest, request: Request, response
                         name=previous.name, role=previous.role, issued_by=admin.id)
     db.add(AuditLog(user_id=admin.id, entity_type="account_invitation", action="resend"))
     await db.commit()
-    background.add_task(deliver, email, "invitation", token)
+    background.add_task(deliver_and_record, digest(token), email, "invitation", token)
     return {"success": True, "message": "Invitation accepted for delivery"}
 
 
@@ -369,3 +369,31 @@ async def revoke_invitation(payload: RecoveryRequest, request: Request, response
     db.add(AuditLog(user_id=admin.id, entity_type="account_invitation", action="revoke"))
     await db.commit()
     return {"success": True, "message": "Pending invitations revoked"}
+
+
+async def cleanup_expired_tokens(
+    db: AsyncSession,
+    retention_days: int = 7,
+    current_time: datetime | None = None,
+) -> int:
+    """Delete expired account tokens past the configured retention window."""
+    cutoff = (current_time or now()) - timedelta(days=retention_days)
+    result = await db.execute(delete(AccountToken).where(AccountToken.expires_at <= cutoff))
+    return result.rowcount or 0
+
+
+@router.post("/tokens/cleanup")
+async def cleanup_tokens(
+    request: Request,
+    response: Response,
+    retention_days: int = Query(default=7, ge=0, le=365),
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    no_store(response)
+    await throttle(request, "token-cleanup", str(admin.id))
+    deleted = await cleanup_expired_tokens(db, retention_days=retention_days)
+    db.add(AuditLog(user_id=admin.id, entity_type="account_token", action="cleanup",
+                    new_data={"deleted": deleted, "retention_days": retention_days}))
+    await db.commit()
+    return {"deleted": deleted}

@@ -16,4 +16,8 @@ class AccountToken(Base):
     credential_version = Column(Integer)
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     consumed_at = Column(DateTime(timezone=True))
+    delivery_status = Column(String(16), nullable=False, server_default="pending")
+    delivery_attempts = Column(Integer, nullable=False, server_default="0")
+    last_delivery_error = Column(String(128))
+    delivered_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

@@ -22,6 +22,10 @@ def upgrade():
         sa.Column("credential_version", sa.Integer()),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("consumed_at", sa.DateTime(timezone=True)),
+        sa.Column("delivery_status", sa.String(16), nullable=False, server_default="pending"),
+        sa.Column("delivery_attempts", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("last_delivery_error", sa.String(128)),
+        sa.Column("delivered_at", sa.DateTime(timezone=True)),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
     )
     op.create_index("ix_account_tokens_expires_at", "account_tokens", ["expires_at"])

@@ -1,4 +1,6 @@
 """Transactional account email. Never return or log bearer links."""
+import asyncio
+from datetime import datetime, timezone
 import logging
 import smtplib
 import ssl
@@ -6,7 +8,12 @@ from email.message import EmailMessage
 from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter, EmailStr, ValidationError
+from sqlalchemy import update
+from starlette.concurrency import run_in_threadpool
+
 from app.config import settings
+from app.database import AsyncSessionLocal
+from app.models.account_token import AccountToken
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +46,10 @@ def email_available():
     return True
 
 
-def deliver(email: str, purpose: str, token: str):
+def deliver_with_status(email: str, purpose: str, token: str) -> tuple[bool, str | None]:
+    """Send a one-time account email over TLS SMTP and return (ok, sanitized_error)."""
     if not email_available():
-        return
+        return False, "email_unavailable"
     path = {"recovery": "/reset-password", "invitation": "/accept-invitation",
             "verification": "/verify-email"}[purpose]
     link = settings.auth_web_origin + path + "#token=" + token
@@ -56,6 +64,53 @@ def deliver(email: str, purpose: str, token: str):
                               timeout=10, context=ssl.create_default_context()) as smtp:
             smtp.login(settings.auth_smtp_username, settings.auth_smtp_password.get_secret_value())
             smtp.send_message(msg)
-    except (OSError, smtplib.SMTPException):
+        return True, None
+    except (OSError, smtplib.SMTPException) as exc:
         # SMTP replies can include addresses and message content; never log them.
         logger.warning("Account email delivery failed")
+        return False, type(exc).__name__[:128]
+
+
+def deliver(email: str, purpose: str, token: str) -> bool:
+    ok, _ = deliver_with_status(email, purpose, token)
+    return ok
+
+
+async def deliver_and_record(
+    token_digest: str,
+    email: str,
+    purpose: str,
+    token: str,
+    max_attempts: int = 3,
+    retry_delays: tuple[float, ...] = (0.5, 1.5),
+    session_factory=None,
+) -> bool:
+    """Deliver an account email with controlled retries and persist delivery state."""
+    attempts = 0
+    last_error: str | None = None
+    succeeded = False
+    for attempt in range(max_attempts):
+        attempts += 1
+        succeeded, last_error = await run_in_threadpool(deliver_with_status, email, purpose, token)
+        if succeeded:
+            break
+        if attempt < max_attempts - 1:
+            delay = retry_delays[min(attempt, len(retry_delays) - 1)] if retry_delays else 0
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+    factory = session_factory or AsyncSessionLocal
+    async with factory() as db:
+        values = {
+            "delivery_status": "sent" if succeeded else "failed",
+            "delivery_attempts": attempts,
+            "last_delivery_error": None if succeeded else last_error,
+            "delivered_at": datetime.now(timezone.utc) if succeeded else None,
+        }
+        await db.execute(
+            update(AccountToken)
+            .where(AccountToken.digest == token_digest)
+            .values(**values)
+        )
+        await db.commit()
+    return succeeded
