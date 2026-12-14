@@ -3,7 +3,7 @@ import uuid
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0006_agent_profiles_and_meter_perms"
+revision = "0006_agent_profiles"
 down_revision = "0005_rbac_roles_permissions"
 branch_labels = None
 depends_on = None
@@ -16,6 +16,9 @@ NEW_PERMISSIONS = [
 
 def upgrade():
     op.rename_table("agents", "agent_profiles")
+    op.execute(sa.text("ALTER INDEX IF EXISTS idx_agents_location RENAME TO idx_agent_profiles_location"))
+    op.execute(sa.text("ALTER TABLE roles DROP CONSTRAINT IF EXISTS roles_name_key"))
+    op.execute(sa.text("ALTER TABLE permissions DROP CONSTRAINT IF EXISTS permissions_code_key"))
     op.drop_column("agent_profiles", "current_load")
     op.alter_column("meter_assignments", "agent_id", new_column_name="agent_profile_id")
     op.alter_column("meter_readings", "agent_id", new_column_name="agent_profile_id")
@@ -50,4 +53,5 @@ def downgrade():
     op.alter_column("meter_readings", "agent_profile_id", new_column_name="agent_id")
     op.alter_column("meter_assignments", "agent_profile_id", new_column_name="agent_id")
     op.add_column("agent_profiles", sa.Column("current_load", sa.Integer(), server_default="0"))
+    op.execute(sa.text("ALTER INDEX IF EXISTS idx_agent_profiles_location RENAME TO idx_agents_location"))
     op.rename_table("agent_profiles", "agents")
