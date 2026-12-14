@@ -10,6 +10,7 @@ depends_on = None
 
 
 def upgrade():
+    op.add_column('users', sa.Column('credential_version', sa.Integer(), nullable=False, server_default='0'))
     table = op.create_table(
         "system_settings",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -24,3 +25,4 @@ def upgrade():
 
 def downgrade():
     op.drop_table("system_settings")
+    op.drop_column("users", "credential_version")
