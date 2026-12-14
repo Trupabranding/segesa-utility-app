@@ -45,7 +45,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    if user.status != UserStatus.ACTIVE:
+    if user.status != UserStatus.ACTIVE or user.credential_version != token_data.credential_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account is not active",
