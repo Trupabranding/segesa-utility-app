@@ -231,10 +231,10 @@ async def change_password(
             detail="Can only change your own password"
         )
     
-    result = await db.execute(select(User).where(User.id == user_id))
+    result = await db.execute(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
     user = result.scalar_one_or_none()
     
-    if not user:
+    if not user or user.status != UserStatus.ACTIVE:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found"
@@ -250,6 +250,7 @@ async def change_password(
     
     # Update password
     user.password_hash = await run_in_threadpool(get_password_hash, password_change.new_password)
+    user.credential_version += 1
     await db.commit()
     
     return ResponseModel(message="Password changed successfully")
