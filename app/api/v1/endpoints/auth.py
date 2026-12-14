@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from app.database import get_db
 from app.auth.jwt import verify_password, get_password_hash, create_access_token, create_refresh_token, verify_refresh_token
 from app.auth.dependencies import get_current_user, require_admin, get_access_claims
+from app.auth.local_store import LocalStore
 from app.auth.sessions import create_session, rotate_session, revoke_session, redis
 from app.config import settings
 from app.models.user import User, UserRole, UserStatus
@@ -32,7 +33,11 @@ async def limit_login(request: Request, email: str) -> None:
     ):
         digest = sha256(value.encode()).hexdigest()
         try:
-            attempts, remaining = await redis.eval(LOGIN_LIMIT, 1, f"seg:auth:login:{scope}:{digest}", window)
+            budget_key = f"seg:auth:login:{scope}:{digest}"
+            if isinstance(redis, LocalStore):
+                attempts, remaining = await redis.increment(budget_key, window)
+            else:
+                attempts, remaining = await redis.eval(LOGIN_LIMIT, 1, budget_key, window)
         except RedisError as exc:
             raise HTTPException(status_code=503, detail="Session service unavailable") from exc
         if attempts > maximum:

@@ -4,6 +4,9 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 import time
+import asyncio
+from redis.exceptions import RedisError
+from app.auth.sessions import redis
 import logging
 from uuid import uuid4
 from app.config import settings
@@ -21,6 +24,8 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting up Utility Meter API...")
+    if not settings.enable_redis:
+        logger.warning("Staging local session store active; use exactly one process and replica")
     
     yield
     
@@ -33,8 +38,9 @@ app = FastAPI(
     title="Utility Meter Reading Management System",
     description="A comprehensive API for managing utility meter readings, agents, assignments, and approvals",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.enable_api_docs else None,
+    redoc_url="/redoc" if settings.enable_api_docs else None,
+    openapi_url="/openapi.json" if settings.enable_api_docs else None,
     lifespan=lifespan
 )
 
@@ -112,8 +118,10 @@ async def health_check():
 async def readiness_check():
     try:
         async with engine.connect() as connection:
-            await connection.execute(text("SELECT PostGIS_Version()"))
-    except (SQLAlchemyError, OSError, TimeoutError):
+            await asyncio.wait_for(connection.execute(text("SELECT PostGIS_Version()")), timeout=5)
+        if not await asyncio.wait_for(redis.ping(), timeout=3):
+            return JSONResponse(status_code=503, content={"status": "unavailable"})
+    except (SQLAlchemyError, RedisError, OSError, TimeoutError):
         return JSONResponse(status_code=503, content={"status": "unavailable"})
     return {"status": "ready"}
 
@@ -124,11 +132,12 @@ async def root():
     return {
         "message": "Utility Meter Reading Management System API",
         "version": "1.0.0",
-        "docs": "/docs",
+        "docs": "/docs" if settings.enable_api_docs else None,
         "health": "/health"
     }
 
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8000, proxy_headers=True,
+                forwarded_allow_ips=settings.forwarded_allow_ips)

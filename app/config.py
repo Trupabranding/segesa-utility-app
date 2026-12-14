@@ -1,6 +1,9 @@
 from pydantic_settings import BaseSettings
 from typing import Literal
-from pydantic import Field, field_validator
+import re
+from ipaddress import ip_address
+from urllib.parse import urlsplit
+from pydantic import Field, field_validator, model_validator
 from sqlalchemy.engine import make_url
 
 
@@ -10,6 +13,7 @@ class Settings(BaseSettings):
     
     # Redis
     redis_url: str = "redis://localhost:6379"
+    enable_redis: bool = True
     
     # JWT
     secret_key: str = Field(min_length=32)
@@ -29,14 +33,80 @@ class Settings(BaseSettings):
     
     cors_allow_credentials: bool = False
     trusted_hosts: list[str] = ["localhost", "127.0.0.1", "testserver"]
+    enable_api_docs: bool = False
+    forwarded_allow_ips: str = "127.0.0.1"
+    pgsslrootcert: str | None = None
     enable_archived_approvals: bool = False
     enable_autolectura: bool = False
+
+    @model_validator(mode="after")
+    def restrict_local_store(self):
+        if not self.enable_redis and (self.jwt_issuer != "segesa-meter-api-staging"
+                                     or self.jwt_audience != "segesa-meter-clients-staging"):
+            raise ValueError("ENABLE_REDIS=false is restricted to the staging JWT identity")
+        return self
+
+    @field_validator("forwarded_allow_ips")
+    @classmethod
+    def validate_proxy_ips(cls, value: str) -> str:
+        # Uvicorn 0.24 supports exact peer addresses, not CIDR matching.
+        entries = value.split(",")
+        for entry in entries:
+            try:
+                if "%" in entry or entry.strip() != entry:
+                    raise ValueError("Noncanonical address")
+                ip_address(entry)
+            except ValueError:
+                raise ValueError("FORWARDED_ALLOW_IPS must contain exact IP addresses without spaces or wildcards") from None
+        return value
 
     @field_validator("cors_origins", "trusted_hosts")
     @classmethod
     def require_explicit_entries(cls, values: list[str]) -> list[str]:
-        if any("*" in value or not value.strip() for value in values):
+        if not values or any("*" in value or not value.strip() for value in values):
             raise ValueError("Use explicit origins and hosts")
+        return values
+
+    @field_validator("trusted_hosts")
+    @classmethod
+    def validate_trusted_hosts(cls, values: list[str]) -> list[str]:
+        for value in values:
+            if len(value) > 253 or not all(
+                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                for label in value.split(".")
+            ):
+                raise ValueError("TRUSTED_HOSTS requires lowercase hostnames without schemes, ports or paths")
+        if "127.0.0.1" not in values:
+            raise ValueError("TRUSTED_HOSTS must permit the loopback container health check")
+        return values
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_cors_origins(cls, values: list[str]) -> list[str]:
+        for value in values:
+            try:
+                parsed = urlsplit(value)
+                port = parsed.port
+                valid = (
+                    parsed.scheme in {"http", "https"}
+                    and bool(parsed.hostname)
+                    and parsed.username is None
+                    and parsed.password is None
+                    and not any(ch.isspace() for ch in value)
+                    and not parsed.path and not parsed.query and not parsed.fragment
+                    and value == f"{parsed.scheme}://{parsed.netloc}"
+                    and parsed.netloc == parsed.netloc.lower()
+                    and not any(ch in parsed.netloc for ch in ("\\", "%"))
+                    and port != 0
+                    and not parsed.netloc.endswith(":")
+                    and (port is None or (parsed.scheme, port) not in {("http", 80), ("https", 443)})
+                    and (all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in parsed.hostname.split("."))
+                         or ":" in parsed.hostname)
+                )
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError("CORS_ORIGINS requires exact HTTP(S) origins without trailing slashes or paths")
         return values
 
     @field_validator("database_url")

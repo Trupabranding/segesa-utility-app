@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.v1.endpoints.files import save_photo
 from app.auth.dependencies import require_admin
 from app.auth.sessions import redis
+from app.auth.local_store import LocalStore
 from app.config import settings
 from app.database import get_db
 from app.models.meter import Meter, MeterStatus
@@ -73,7 +74,12 @@ async def throttle(request: Request, token_digest: str) -> None:
     limits = ((f"ip:{digest(client)}", 60), (f"link:{token_digest}", 12))
     try:
         for key, maximum in limits:
-            if await redis.eval(RATE_LIMIT, 1, f"seg:autolectura:{key}") > maximum:
+            budget_key = f"seg:autolectura:{key}"
+            if isinstance(redis, LocalStore):
+                attempts, _ = await redis.increment(budget_key, 60)
+            else:
+                attempts = await redis.eval(RATE_LIMIT, 1, budget_key)
+            if attempts > maximum:
                 raise HTTPException(status_code=429, detail="Try again later", headers={"Retry-After": "60"})
     except RedisError as exc:
         raise HTTPException(status_code=503, detail="Reading service unavailable") from exc
