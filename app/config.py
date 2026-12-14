@@ -45,6 +45,8 @@ class Settings(BaseSettings):
         entries = value.split(",")
         for entry in entries:
             try:
+                if "%" in entry or entry.strip() != entry:
+                    raise ValueError("Noncanonical address")
                 ip_address(entry)
             except ValueError:
                 raise ValueError("FORWARDED_ALLOW_IPS must contain exact IP addresses without spaces or wildcards") from None
