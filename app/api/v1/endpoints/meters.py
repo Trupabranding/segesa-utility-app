@@ -286,7 +286,7 @@ async def get_unassigned_meters(
 @router.get("/{meter_id}", response_model=ResponseModel[MeterResponse])
 async def get_meter(
     meter_id: str,
-    current_user: User = Depends(require_permission("meters.assign")),
+    current_user: User = Depends(require_permission("meters.view")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific meter by ID."""
@@ -326,7 +326,7 @@ async def get_meter(
 async def update_meter(
     meter_id: str,
     meter_update: MeterUpdate,
-    current_user: User = Depends(require_permission("meters.assign")),
+    current_user: User = Depends(require_permission("meters.edit")),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a meter."""
@@ -380,7 +380,7 @@ async def update_meter(
 @router.delete("/{meter_id}", response_model=ResponseModel)
 async def delete_meter(
     meter_id: str,
-    current_user: User = Depends(require_permission("meters.assign")),
+    current_user: User = Depends(require_permission("meters.delete")),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a meter."""

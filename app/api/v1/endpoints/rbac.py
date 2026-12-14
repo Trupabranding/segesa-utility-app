@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import require_permission
+from app.auth.dependencies import get_user_permissions, require_permission
 from app.database import get_db
 from app.models.audit_log import AuditLog
 from app.models.rbac import Permission, Role, RolePermission
@@ -95,6 +95,12 @@ async def update_role_permissions(
         raise HTTPException(400, f"Unknown permissions: {', '.join(missing)}")
 
     old_codes = sorted(p.code for p in (role.permissions or []))
+    caller_perms = await get_user_permissions(admin.id, db)
+    added_codes = set(requested) - set(old_codes)
+    if not added_codes.issubset(caller_perms):
+        raise HTTPException(403, "Cannot grant permissions you do not hold")
+    if role.name == "admin" and not {"roles.manage", "permissions.manage", "users.manage"}.issubset(requested):
+        raise HTTPException(403, "Cannot remove core administrative permissions from admin role")
     await db.execute(delete(RolePermission).where(RolePermission.role_id == role.id))
     for perm in perms:
         db.add(RolePermission(role_id=role.id, permission_id=perm.id))

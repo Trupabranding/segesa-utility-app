@@ -263,7 +263,7 @@ async def _create_staff_user(
 async def _cleanup_emails(*emails: str):
     from app.database import AsyncSessionLocal
     from app.models.account_token import AccountToken
-    from app.models.agent import Agent
+    from app.models.agent_profile import AgentProfile
     from app.models.audit_log import AuditLog
     from app.models.user import User
 
@@ -274,7 +274,7 @@ async def _cleanup_emails(*emails: str):
         ).scalars().all()
         if user_ids:
             await db.execute(delete(AuditLog).where(AuditLog.user_id.in_(user_ids)))
-            await db.execute(delete(Agent).where(Agent.user_id.in_(user_ids)))
+            await db.execute(delete(AgentProfile).where(AgentProfile.user_id.in_(user_ids)))
         await db.execute(delete(AccountToken).where(func.lower(AccountToken.email).in_(lowered)))
         if user_ids:
             await db.execute(delete(User).where(User.id.in_(user_ids)))
@@ -288,7 +288,7 @@ async def test_concurrent_invitation_acceptance_allows_only_one_winner(
     from app.database import AsyncSessionLocal
     from app.main import app
     from app.models.account_token import AccountToken
-    from app.models.agent import Agent, AgentStatus
+    from app.models.agent_profile import AgentProfile, AgentStatus
     from app.models.user import User
 
     admin, admin_headers = await _create_staff_user(role="admin")
@@ -336,7 +336,7 @@ async def test_concurrent_invitation_acceptance_allows_only_one_winner(
             assert users[0].credential_version == 1
 
             agents = (
-                await db.execute(select(Agent).where(Agent.user_id == users[0].id))
+                await db.execute(select(AgentProfile).where(AgentProfile.user_id == users[0].id))
             ).scalars().all()
             assert len(agents) == 1
             assert agents[0].status == AgentStatus.OFFLINE

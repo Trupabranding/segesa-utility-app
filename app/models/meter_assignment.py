@@ -20,7 +20,7 @@ class MeterAssignment(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     meter_id = Column(UUID(as_uuid=True), ForeignKey("meters.id"), nullable=False)
-    agent_id = Column(UUID(as_uuid=True), ForeignKey("agents.id"), nullable=False)
+    agent_profile_id = Column(UUID(as_uuid=True), ForeignKey("agent_profiles.id"), nullable=False)
     status = Column(Enum(AssignmentStatus), nullable=False, default=AssignmentStatus.PENDING)
     estimated_time = Column(Integer)  # in minutes
     assigned_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -29,7 +29,7 @@ class MeterAssignment(Base):
 
     # Relationships
     meter = relationship("Meter", back_populates="assignments")
-    agent = relationship("Agent", back_populates="assignments")
+    agent_profile = relationship("AgentProfile", back_populates="assignments")
 
     def __repr__(self):
-        return f"<MeterAssignment(id={self.id}, meter_id={self.meter_id}, agent_id={self.agent_id}, status='{self.status}')>"
+        return f"<MeterAssignment(id={self.id}, meter_id={self.meter_id}, agent_profile_id={self.agent_profile_id}, status='{self.status}')>"

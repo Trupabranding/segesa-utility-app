@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
-from app.models import Agent, MeterReading
+from app.models import AgentProfile, MeterReading
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_user_permissions, require_permission
 from app.config import settings
@@ -93,8 +93,8 @@ async def get_file(
             raise HTTPException(status_code=404, detail="File not found")
         reading_id = await db.scalar(
             select(MeterReading.id)
-            .join(Agent, MeterReading.agent_id == Agent.id)
-            .where(Agent.user_id == current_user.id, MeterReading.photo_url == f"/api/v1/files/{filename}")
+            .join(AgentProfile, MeterReading.agent_profile_id == AgentProfile.id)
+            .where(AgentProfile.user_id == current_user.id, MeterReading.photo_url == f"/api/v1/files/{filename}")
             .limit(1)
         )
         if reading_id is None:

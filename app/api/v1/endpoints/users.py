@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_user_permissions, require_permission
 from app.auth.jwt import get_password_hash, verify_password
-from app.models.agent import Agent
+from app.models.agent_profile import AgentProfile
 from app.models.rbac import Role, UserRoleAssignment
 from app.models.user import User, UserStatus
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserListResponse, PasswordChange
@@ -164,7 +164,7 @@ async def update_user(
         )
 
     if "agent" in target_roles and "agent" not in current_roles:
-        agent_result = await db.execute(select(Agent.id).where(Agent.user_id == user.id))
+        agent_result = await db.execute(select(AgentProfile.id).where(AgentProfile.user_id == user.id))
         if agent_result.scalar_one_or_none() is None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

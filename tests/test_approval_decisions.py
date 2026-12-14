@@ -45,7 +45,7 @@ async def test_reading_approval_commits_only_matching_live_change(monkeypatch, m
     reading_id = uuid4()
     request = SimpleNamespace(
         meter_data={"request_type": "reading_verification", "reading_id": str(reading_id)},
-        meter_id=uuid4(), agent_id=uuid4(),
+        meter_id=uuid4(), agent_profile_id=uuid4(),
     )
     db = AsyncMock()
     db.execute.return_value = SimpleNamespace(scalar_one_or_none=lambda: request)
@@ -60,4 +60,4 @@ async def test_reading_approval_commits_only_matching_live_change(monkeypatch, m
         assert exc.value.status_code == 422
         db.commit.assert_not_awaited()
     statement = db.scalar.await_args.args[0].compile(dialect=postgresql.dialect())
-    assert {reading_id, request.meter_id, request.agent_id} <= set(statement.params.values())
+    assert {reading_id, request.meter_id, request.agent_profile_id} <= set(statement.params.values())

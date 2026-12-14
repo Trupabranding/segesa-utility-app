@@ -12,7 +12,7 @@ from app.database import get_db
 from app.auth.dependencies import get_current_user, get_current_agent, get_user_permissions, require_permission
 from app.models.meter_reading import MeterReading
 from app.models.meter import Meter
-from app.models.agent import Agent
+from app.models.agent_profile import AgentProfile
 from app.models.user import User
 from app.schemas.meter_reading import MeterReadingCreate, MeterReadingUpdate, MeterReadingResponse, MeterReadingListResponse
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse, Location
@@ -23,7 +23,7 @@ router = APIRouter()
 def scope_readings(query, user: User, permissions: set[str]):
     if "readings.review" not in permissions:
         return query.where(
-            MeterReading.agent_id.in_(select(Agent.id).where(Agent.user_id == user.id))
+            MeterReading.agent_profile_id.in_(select(AgentProfile.id).where(AgentProfile.user_id == user.id))
         )
     return query
 
@@ -59,7 +59,7 @@ async def get_readings(
     """Get paginated list of meter readings with optional filtering."""
     query = select(MeterReading).options(
         selectinload(MeterReading.meter),
-        selectinload(MeterReading.agent).selectinload(Agent.user)
+        selectinload(MeterReading.agent_profile).selectinload(AgentProfile.user)
     )
     
     # Apply filters
@@ -67,7 +67,7 @@ async def get_readings(
         query = query.where(MeterReading.meter_id == meter_id)
     
     if agent_id:
-        query = query.where(MeterReading.agent_id == agent_id)
+        query = query.where(MeterReading.agent_profile_id == agent_id)
     
     if verified is not None:
         query = query.where(MeterReading.verified == verified)
@@ -98,7 +98,7 @@ async def get_readings(
                 MeterReadingListResponse(
                     id=reading.id,
                     meter_id=reading.meter_id,
-                    agent_id=reading.agent_id,
+                    agent_id=reading.agent_profile_id,
                     reading_value=reading.reading_value,
                     verified=reading.verified,
                     reading_timestamp=reading.reading_timestamp,
@@ -132,7 +132,7 @@ def reading_response(reading: MeterReading, message: str) -> ResponseModel:
         data=MeterReadingResponse(
             id=reading.id,
             meter_id=reading.meter_id,
-            agent_id=reading.agent_id,
+            agent_id=reading.agent_profile_id,
             reading_value=reading.reading_value,
             photo_url=reading.photo_url,
             notes=reading.notes,
@@ -149,7 +149,7 @@ async def replay_reading(db, reading_id, meter_id, agent_id):
     reading = await db.get(MeterReading, reading_id)
     if reading is None:
         return None
-    if reading.agent_id != agent_id or reading.meter_id != meter_id:
+    if reading.agent_profile_id != agent_id or reading.meter_id != meter_id:
         raise HTTPException(status_code=409, detail="Reading identifier is already in use")
     return reading_response(reading, "Reading already submitted")
 
@@ -157,7 +157,7 @@ async def replay_reading(db, reading_id, meter_id, agent_id):
 @router.post("/", response_model=ResponseModel[MeterReadingResponse])
 async def create_reading(
     reading_data: MeterReadingCreate,
-    current_agent: Agent = Depends(get_current_agent),
+    current_agent: AgentProfile = Depends(get_current_agent),
     db: AsyncSession = Depends(get_db)
 ):
     """Submit a new meter reading."""
@@ -180,7 +180,7 @@ async def create_reading(
     assignment = await db.scalar(
         select(MeterAssignment.id).where(
             MeterAssignment.meter_id == meter.id,
-            MeterAssignment.agent_id == current_agent.id,
+            MeterAssignment.agent_profile_id == current_agent.id,
             MeterAssignment.status.in_([
                 AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS, AssignmentStatus.OVERDUE
             ]),
@@ -200,7 +200,7 @@ async def create_reading(
 
     values = {
         "meter_id": meter.id,
-        "agent_id": current_agent.id,
+        "agent_profile_id": current_agent.id,
         "reading_value": reading_data.reading_value,
         "photo_url": reading_data.photo_url,
         "notes": reading_data.notes,
@@ -257,7 +257,7 @@ async def get_reading(
         data=MeterReadingResponse(
             id=reading.id,
             meter_id=reading.meter_id,
-            agent_id=reading.agent_id,
+            agent_id=reading.agent_profile_id,
             reading_value=reading.reading_value,
             photo_url=reading.photo_url,
             notes=reading.notes,
@@ -310,7 +310,7 @@ async def update_reading(
         data=MeterReadingResponse(
             id=reading.id,
             meter_id=reading.meter_id,
-            agent_id=reading.agent_id,
+            agent_id=reading.agent_profile_id,
             reading_value=reading.reading_value,
             photo_url=reading.photo_url,
             notes=reading.notes,
@@ -340,7 +340,7 @@ async def get_meter_readings(
     
     base_query = (
         select(MeterReading)
-        .options(selectinload(MeterReading.meter), selectinload(MeterReading.agent).selectinload(Agent.user))
+        .options(selectinload(MeterReading.meter), selectinload(MeterReading.agent_profile).selectinload(AgentProfile.user))
         .where(MeterReading.meter_id == meter_id)
         .order_by(MeterReading.created_at.desc())
     )
@@ -354,7 +354,7 @@ async def get_meter_readings(
             MeterReadingListResponse(
                 id=reading.id,
                 meter_id=reading.meter_id,
-                agent_id=reading.agent_id,
+                agent_id=reading.agent_profile_id,
                 reading_value=reading.reading_value,
                 verified=reading.verified,
                 reading_timestamp=reading.reading_timestamp,

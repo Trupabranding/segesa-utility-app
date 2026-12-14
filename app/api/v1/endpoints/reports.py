@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from app.database import get_db
 from app.auth.dependencies import get_current_user, require_permission
 from app.models.user import User
-from app.models.agent import Agent
+from app.models.agent_profile import AgentProfile, AgentStatus
 from app.models.meter import Meter, MeterStatus
 from app.models.meter_assignment import MeterAssignment, AssignmentStatus
 from app.models.meter_reading import MeterReading
@@ -25,7 +25,7 @@ async def get_dashboard_stats(
     # Get total counts (extract scalars immediately)
     total_users_res = await db.execute(select(func.count(User.id)))
     total_users = total_users_res.scalar() or 0
-    total_agents_res = await db.execute(select(func.count(Agent.id)))
+    total_agents_res = await db.execute(select(func.count(AgentProfile.id)))
     total_agents = total_agents_res.scalar() or 0
     total_meters_res = await db.execute(select(func.count(Meter.id)))
     total_meters = total_meters_res.scalar() or 0
@@ -36,7 +36,7 @@ async def get_dashboard_stats(
     
     # Get active counts
     active_agents_res = await db.execute(
-        select(func.count(Agent.id)).where(Agent.status == "available")
+        select(func.count(AgentProfile.id)).where(AgentProfile.status == AgentStatus.AVAILABLE)
     )
     active_agents = active_agents_res.scalar() or 0
     active_meters_res = await db.execute(
@@ -104,19 +104,19 @@ async def get_agent_performance_report(
     
     # Get agent performance data
     query = select(
-        Agent.id,
-        Agent.user_id,
+        AgentProfile.id,
+        AgentProfile.user_id,
         func.count(MeterAssignment.id).label("total_assignments"),
         func.count(MeterReading.id).label("total_readings"),
         func.avg(
             func.extract('epoch', MeterAssignment.completed_at - MeterAssignment.assigned_at) / 60
         ).label("avg_completion_time")
-    ).outerjoin(MeterAssignment, Agent.id == MeterAssignment.agent_id)
+    ).outerjoin(MeterAssignment, AgentProfile.id == MeterAssignment.agent_profile_id)
     
     if date_filter:
         query = query.where(date_filter)
     
-    query = query.group_by(Agent.id, Agent.user_id)
+    query = query.group_by(AgentProfile.id, AgentProfile.user_id)
     
     result = await db.execute(query)
     agent_stats = result.all()

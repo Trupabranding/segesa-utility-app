@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import verify_access_token
 from app.auth.sessions import session_exists
 from app.database import get_db
-from app.models.agent import Agent
+from app.models.agent_profile import AgentProfile
 from app.models.rbac import Permission, RolePermission, UserRoleAssignment
 from app.models.user import User, UserStatus
 from app.schemas.user import TokenData
@@ -98,9 +98,9 @@ def require_any_permission(*candidate_permissions: str):
 async def get_current_agent(
     current_user: User = Depends(require_permission("readings.submit")),
     db: AsyncSession = Depends(get_db),
-) -> Agent:
+) -> AgentProfile:
     """Get the current user's operational agent profile."""
-    result = await db.execute(select(Agent).where(Agent.user_id == current_user.id))
+    result = await db.execute(select(AgentProfile).where(AgentProfile.user_id == current_user.id))
     agent = result.scalar_one_or_none()
     if agent is None:
         raise HTTPException(

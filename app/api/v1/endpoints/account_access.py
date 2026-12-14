@@ -19,7 +19,7 @@ from app.auth.local_store import LocalStore
 from app.auth.sessions import redis
 from app.database import get_db, AsyncSessionLocal
 from app.models.account_token import AccountToken
-from app.models.agent import Agent, AgentStatus
+from app.models.agent_profile import AgentProfile, AgentStatus
 from app.models.audit_log import AuditLog
 from app.models.rbac import Role, UserRoleAssignment
 from app.models.system_settings import SystemSettings
@@ -243,7 +243,7 @@ async def consume(payload, request, response, db, purpose):
         if purpose == "invitation":
             db.add(UserRoleAssignment(user_id=user.id, role_id=role_row.id))
             if token.role == "agent":
-                db.add(Agent(user_id=user.id, status=AgentStatus.OFFLINE))
+                db.add(AgentProfile(user_id=user.id, status=AgentStatus.OFFLINE))
         db.add(AuditLog(user_id=user.id, entity_type="user", entity_id=user.id,
                         action="password_reset" if purpose == "recovery" else "invitation_accept"))
         await db.commit()
