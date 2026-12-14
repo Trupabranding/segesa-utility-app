@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from typing import Optional
 from app.database import get_db
-from app.auth.dependencies import get_current_user, require_manager_or_admin
+from app.auth.dependencies import get_current_user, require_permission
 from app.models.region import Region, RegionStatus
 from app.models.user import User
 from app.schemas.region import RegionCreate, RegionUpdate, RegionResponse, RegionListResponse, RegionStats
@@ -16,7 +16,7 @@ router = APIRouter()
 async def get_regions(
     pagination: PaginationParams = Depends(),
     status: Optional[RegionStatus] = Query(None, description="Filter by status"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of regions with optional filtering."""
@@ -73,7 +73,7 @@ async def get_regions(
 @router.post("/", response_model=ResponseModel[RegionResponse])
 async def create_region(
     region_data: RegionCreate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new region."""
@@ -124,7 +124,7 @@ async def create_region(
 @router.get("/{region_id}", response_model=ResponseModel[RegionResponse])
 async def get_region(
     region_id: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific region by ID."""
@@ -160,7 +160,7 @@ async def get_region(
 async def update_region(
     region_id: str,
     region_update: RegionUpdate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a region."""
@@ -210,7 +210,7 @@ async def update_region(
 @router.delete("/{region_id}", response_model=ResponseModel)
 async def delete_region(
     region_id: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a region."""
@@ -232,7 +232,7 @@ async def delete_region(
 @router.get("/{region_id}/stats", response_model=ResponseModel[RegionStats])
 async def get_region_stats(
     region_id: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get statistics for a specific region."""

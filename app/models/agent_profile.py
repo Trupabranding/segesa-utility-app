@@ -15,25 +15,24 @@ class AgentStatus(str, enum.Enum):
     ON_BREAK = "on_break"
 
 
-class Agent(Base):
-    __tablename__ = "agents"
+class AgentProfile(Base):
+    __tablename__ = "agent_profiles"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, unique=True)
     location_id = Column(String(100))
-    current_load = Column(Integer, default=0)
     max_load = Column(Integer, default=10)
     status = Column(Enum(AgentStatus), nullable=False, default=AgentStatus.AVAILABLE)
-    location = Column(Geography(geometry_type='POINT', srid=4326))
+    location = Column(Geography(geometry_type="POINT", srid=4326))
     avatar_url = Column(String(500))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     # Relationships
-    user = relationship("User", backref="agent")
-    assignments = relationship("MeterAssignment", back_populates="agent")
-    readings = relationship("MeterReading", back_populates="agent")
-    approval_requests = relationship("MeterApprovalRequest", back_populates="agent")
+    user = relationship("User", backref="agent_profile")
+    assignments = relationship("MeterAssignment", back_populates="agent_profile")
+    readings = relationship("MeterReading", back_populates="agent_profile")
+    approval_requests = relationship("MeterApprovalRequest", back_populates="agent_profile")
 
     def __repr__(self):
-        return f"<Agent(id={self.id}, user_id={self.user_id}, status='{self.status}')>"
+        return f"<AgentProfile(id={self.id}, user_id={self.user_id}, status='{self.status}')>"

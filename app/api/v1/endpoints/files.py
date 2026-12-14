@@ -7,10 +7,9 @@ from uuid import UUID, uuid4
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
-from app.models import Agent, MeterReading
-from app.models.user import UserRole
+from app.models import AgentProfile, MeterReading
 from app.database import get_db
-from app.auth.dependencies import get_current_user, require_manager_or_admin
+from app.auth.dependencies import get_current_user, get_user_permissions, require_permission
 from app.config import settings
 from app.models.user import User
 from app.schemas.common import ResponseModel
@@ -78,7 +77,7 @@ async def upload_photo(
 
 
 @router.post("/upload/document", response_model=ResponseModel)
-async def upload_document(current_user: User = Depends(require_manager_or_admin)):
+async def upload_document(current_user: User = Depends(require_permission("readings.review"))):
     raise HTTPException(status_code=501, detail="General document uploads are archived")
 
 
@@ -88,13 +87,14 @@ async def get_file(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if current_user.role == UserRole.AGENT:
+    perms = await get_user_permissions(current_user.id, db)
+    if "readings.review" not in perms:
         if not filename.startswith(f"{current_user.id.hex}-"):
             raise HTTPException(status_code=404, detail="File not found")
         reading_id = await db.scalar(
             select(MeterReading.id)
-            .join(Agent, MeterReading.agent_id == Agent.id)
-            .where(Agent.user_id == current_user.id, MeterReading.photo_url == f"/api/v1/files/{filename}")
+            .join(AgentProfile, MeterReading.agent_profile_id == AgentProfile.id)
+            .where(AgentProfile.user_id == current_user.id, MeterReading.photo_url == f"/api/v1/files/{filename}")
             .limit(1)
         )
         if reading_id is None:
@@ -105,7 +105,7 @@ async def get_file(
 @router.delete("/{filename}", response_model=ResponseModel)
 async def delete_file(
     filename: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db),
 ):
     await lock_evidence(db, filename)

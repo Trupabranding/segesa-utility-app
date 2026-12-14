@@ -4,7 +4,6 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from app.config import settings
 from app.schemas.user import TokenData
-from app.models.user import UserRole
 
 # Password hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -81,7 +80,6 @@ def verify_token(token: str, expected_type: str) -> TokenData | None:
             refresh_id=refresh_id,
             user_id=UUID(claims["sub"]),
             email=email,
-            role=UserRole(claims["role"]),
         )
     except (JWTError, KeyError, ValueError, TypeError, AttributeError):
         return None

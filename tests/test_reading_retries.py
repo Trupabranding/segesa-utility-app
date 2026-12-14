@@ -13,7 +13,7 @@ async def test_existing_reading_id_is_scoped_to_its_inspector(monkeypatch, same_
     monkeypatch.setenv("SECRET_KEY", "test-signing-key-for-reading-retries")
     readings = importlib.import_module("app.api.v1.endpoints.readings")
     meter, agent, reading_id = uuid4(), uuid4(), uuid4()
-    existing = SimpleNamespace(meter_id=meter, agent_id=agent if same_agent else uuid4())
+    existing = SimpleNamespace(meter_id=meter, agent_profile_id=agent if same_agent else uuid4())
     db = SimpleNamespace(get=AsyncMock(return_value=existing))
     monkeypatch.setattr(readings, "reading_response", lambda row, message: row)
 

@@ -19,7 +19,7 @@ class MeterApprovalRequest(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     meter_id = Column(UUID(as_uuid=True), ForeignKey("meters.id"), nullable=False)
-    agent_id = Column(UUID(as_uuid=True), ForeignKey("agents.id"), nullable=False)
+    agent_profile_id = Column(UUID(as_uuid=True), ForeignKey("agent_profiles.id"), nullable=False)
     reviewer_id = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     meter_data = Column(JSON, nullable=False)
     status = Column(Enum(ApprovalStatus), nullable=False, default=ApprovalStatus.PENDING)
@@ -30,7 +30,7 @@ class MeterApprovalRequest(Base):
 
     # Relationships
     meter = relationship("Meter", back_populates="approval_requests")
-    agent = relationship("Agent", back_populates="approval_requests")
+    agent_profile = relationship("AgentProfile", back_populates="approval_requests")
     reviewer = relationship("User")
 
     def __repr__(self):

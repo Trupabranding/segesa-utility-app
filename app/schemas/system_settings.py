@@ -18,7 +18,7 @@ class SecurityPolicy(BaseModel):
     def validate_policy(self):
         if len(set(self.mfa_required_roles)) != len(self.mfa_required_roles):
             raise ValueError("Duplicate MFA roles")
-        if self.password_recovery or self.staff_invitations or self.sso or self.mfa:
+        if self.sso or self.mfa:
             raise ValueError("Authentication feature is not available yet")
         return self
 

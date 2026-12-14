@@ -5,8 +5,8 @@ from sqlalchemy.orm import selectinload
 from typing import Optional
 import uuid
 from app.database import get_db
-from app.auth.dependencies import get_current_user, require_manager_or_admin, get_current_agent
-from app.models.agent import Agent, AgentStatus
+from app.auth.dependencies import get_current_user, require_permission, get_current_agent
+from app.models.agent_profile import AgentProfile, AgentStatus
 from app.models.user import User
 from app.models.meter_assignment import MeterAssignment, AssignmentStatus
 from app.models.meter_reading import MeterReading
@@ -22,21 +22,21 @@ async def get_agents(
     pagination: PaginationParams = Depends(),
     status: Optional[AgentStatus] = Query(None, description="Filter by status"),
     location_id: Optional[str] = Query(None, description="Filter by location ID"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of agents with optional filtering."""
-    query = select(Agent).options(selectinload(Agent.user))
+    query = select(AgentProfile).options(selectinload(AgentProfile.user))
     
     # Apply filters
     if status:
-        query = query.where(Agent.status == status)
+        query = query.where(AgentProfile.status == status)
     
     if location_id:
-        query = query.where(Agent.location_id == location_id)
+        query = query.where(AgentProfile.location_id == location_id)
     
     # Get total count
-    count_query = select(Agent).where(query.whereclause) if query.whereclause else select(Agent)
+    count_query = select(AgentProfile).where(query.whereclause) if query.whereclause else select(AgentProfile)
     total_result = await db.execute(count_query)
     total = len(total_result.scalars().all())
     
@@ -45,6 +45,17 @@ async def get_agents(
     
     result = await db.execute(query)
     agents = result.scalars().all()
+    active_assignments = (
+        await db.execute(
+            select(MeterAssignment.agent_profile_id, func.count(MeterAssignment.id))
+            .where(
+                MeterAssignment.agent_profile_id.in_([a.id for a in agents]),
+                MeterAssignment.status.in_([AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS, AssignmentStatus.OVERDUE]),
+            )
+            .group_by(MeterAssignment.agent_profile_id)
+        )
+    ).all() if agents else []
+    loads = {pid: count for pid, count in active_assignments}
     
     # Calculate pagination info
     pages = (total + pagination.limit - 1) // pagination.limit
@@ -57,7 +68,7 @@ async def get_agents(
                 AgentListResponse(
                     id=agent.id,
                     user_id=agent.user_id,
-                    current_load=agent.current_load,
+                    current_load=loads.get(agent.id, 0),
                     max_load=agent.max_load,
                     status=agent.status,
                     location=Location(
@@ -85,13 +96,13 @@ async def get_agents(
 @router.post("/", response_model=ResponseModel[AgentResponse])
 async def create_agent(
     agent_data: AgentCreate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new agent."""
     # Check if user already has an agent profile
     existing_agent = await db.execute(
-        select(Agent).where(Agent.user_id == agent_data.user_id)
+        select(AgentProfile).where(AgentProfile.user_id == agent_data.user_id)
     )
     if existing_agent.scalar_one_or_none():
         raise HTTPException(
@@ -100,7 +111,7 @@ async def create_agent(
         )
     
     # Create agent
-    new_agent = Agent(
+    new_agent = AgentProfile(
         user_id=agent_data.user_id,
         location_id=agent_data.location_id,
         max_load=agent_data.max_load,
@@ -122,7 +133,7 @@ async def create_agent(
             id=new_agent.id,
             user_id=new_agent.user_id,
             location_id=new_agent.location_id,
-            current_load=new_agent.current_load,
+            current_load=0,
             max_load=new_agent.max_load,
             status=new_agent.status,
             location=agent_data.location,
@@ -136,21 +147,28 @@ async def create_agent(
 
 @router.get("/available", response_model=ResponseModel[list[AgentListResponse]])
 async def get_available_agents(
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get list of available agents for assignment."""
     result = await db.execute(
-        select(Agent)
-        .options(selectinload(Agent.user))
-        .where(
-            and_(
-                Agent.status == AgentStatus.AVAILABLE,
-                Agent.current_load < Agent.max_load
-            )
-        )
+        select(AgentProfile)
+        .options(selectinload(AgentProfile.user))
+        .where(AgentProfile.status == AgentStatus.AVAILABLE)
     )
-    agents = result.scalars().all()
+    all_available = result.scalars().all()
+    load_rows = (
+        await db.execute(
+            select(MeterAssignment.agent_profile_id, func.count(MeterAssignment.id))
+            .where(
+                MeterAssignment.agent_profile_id.in_([a.id for a in all_available]),
+                MeterAssignment.status.in_([AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS, AssignmentStatus.OVERDUE]),
+            )
+            .group_by(MeterAssignment.agent_profile_id)
+        )
+    ).all() if all_available else []
+    loads = {pid: count for pid, count in load_rows}
+    agents = [a for a in all_available if loads.get(a.id, 0) < (a.max_load or 0)]
     
     return ResponseModel(
         data=[
@@ -178,12 +196,12 @@ async def get_available_agents(
 @router.get("/{agent_id}", response_model=ResponseModel[AgentResponse])
 async def get_agent(
     agent_id: uuid.UUID,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific agent by ID."""
     result = await db.execute(
-        select(Agent).options(selectinload(Agent.user)).where(Agent.id == agent_id)
+        select(AgentProfile).options(selectinload(AgentProfile.user)).where(AgentProfile.id == agent_id)
     )
     agent = result.scalar_one_or_none()
     
@@ -193,12 +211,18 @@ async def get_agent(
             detail="Agent not found"
         )
     
+    load_val = await db.scalar(
+        select(func.count(MeterAssignment.id)).where(
+            MeterAssignment.agent_profile_id == agent.id,
+            MeterAssignment.status.in_([AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS, AssignmentStatus.OVERDUE]),
+        )
+    ) or 0
     return ResponseModel(
         data=AgentResponse(
             id=agent.id,
             user_id=agent.user_id,
             location_id=agent.location_id,
-            current_load=agent.current_load,
+            current_load=load_val,
             max_load=agent.max_load,
             status=agent.status,
             location=Location(
@@ -221,7 +245,7 @@ async def get_agent(
 async def update_agent(
     agent_id: uuid.UUID,
     agent_update: AgentUpdate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Update an agent."""
@@ -248,12 +272,18 @@ async def update_agent(
     await db.commit()
     await db.refresh(agent)
     
+    load_val = await db.scalar(
+        select(func.count(MeterAssignment.id)).where(
+            MeterAssignment.agent_profile_id == agent.id,
+            MeterAssignment.status.in_([AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS, AssignmentStatus.OVERDUE]),
+        )
+    ) or 0
     return ResponseModel(
         data=AgentResponse(
             id=agent.id,
             user_id=agent.user_id,
             location_id=agent.location_id,
-            current_load=agent.current_load,
+            current_load=load_val,
             max_load=agent.max_load,
             status=agent.status,
             location=Location(
@@ -271,12 +301,12 @@ async def update_agent(
 @router.get("/{agent_id}/stats", response_model=ResponseModel[AgentStats])
 async def get_agent_stats(
     agent_id: uuid.UUID,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get agent performance statistics."""
     # Get agent
-    result = await db.execute(select(Agent).where(Agent.id == agent_id))
+    result = await db.execute(select(AgentProfile).where(AgentProfile.id == agent_id))
     agent = result.scalar_one_or_none()
     
     if not agent:
@@ -287,7 +317,7 @@ async def get_agent_stats(
     
     # Get assignment stats
     assignments_result = await db.execute(
-        select(MeterAssignment).where(MeterAssignment.agent_id == agent_id)
+        select(MeterAssignment).where(MeterAssignment.agent_profile_id == agent_id)
     )
     assignments = assignments_result.scalars().all()
     
@@ -297,7 +327,7 @@ async def get_agent_stats(
     
     # Get reading stats
     readings_result = await db.execute(
-        select(MeterReading).where(MeterReading.agent_id == agent_id)
+        select(MeterReading).where(MeterReading.agent_profile_id == agent_id)
     )
     total_readings = len(readings_result.scalars().all())
     
@@ -327,7 +357,7 @@ async def get_agent_stats(
 @router.put("/me/location", response_model=ResponseModel)
 async def update_my_location(
     location: Location,
-    current_agent: Agent = Depends(get_current_agent),
+    current_agent: AgentProfile = Depends(get_current_agent),
     db: AsyncSession = Depends(get_db)
 ):
     """Update current agent's location."""
@@ -342,7 +372,7 @@ async def update_my_location(
 @router.put("/me/status", response_model=ResponseModel)
 async def update_my_status(
     status: AgentStatus,
-    current_agent: Agent = Depends(get_current_agent),
+    current_agent: AgentProfile = Depends(get_current_agent),
     db: AsyncSession = Depends(get_db)
 ):
     """Update current agent's status."""

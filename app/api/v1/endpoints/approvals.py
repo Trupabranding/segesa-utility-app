@@ -6,11 +6,11 @@ from typing import Optional, Literal, Annotated
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 import uuid
 from app.database import get_db
-from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
+from app.auth.dependencies import get_current_user, get_current_agent, require_permission
 from app.models.meter_approval_request import MeterApprovalRequest, ApprovalStatus
 from app.models.meter import Meter
 from app.models.meter_reading import MeterReading
-from app.models.agent import Agent
+from app.models.agent_profile import AgentProfile
 from app.models.user import User
 from app.schemas.meter_approval_request import MeterApprovalRequestCreate, MeterApprovalRequestUpdate, MeterApprovalRequestResponse, MeterApprovalRequestListResponse
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse
@@ -53,7 +53,7 @@ async def apply_change(db, request):
             update(MeterReading).where(
                 MeterReading.id == change.reading_id,
                 MeterReading.meter_id == request.meter_id,
-                MeterReading.agent_id == request.agent_id,
+                MeterReading.agent_profile_id == request.agent_profile_id,
             ).values(verified=True).returning(MeterReading.id)
         )
         if reading is None:
@@ -66,13 +66,13 @@ async def get_approval_requests(
     status: Optional[ApprovalStatus] = Query(None, description="Filter by status"),
     agent_id: Optional[str] = Query(None, description="Filter by agent ID"),
     meter_id: Optional[str] = Query(None, description="Filter by meter ID"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of approval requests with optional filtering."""
     query = select(MeterApprovalRequest).options(
         selectinload(MeterApprovalRequest.meter),
-        selectinload(MeterApprovalRequest.agent).selectinload(Agent.user),
+        selectinload(MeterApprovalRequest.agent_profile).selectinload(AgentProfile.user),
         selectinload(MeterApprovalRequest.reviewer)
     )
     
@@ -81,7 +81,7 @@ async def get_approval_requests(
         query = query.where(MeterApprovalRequest.status == status)
     
     if agent_id:
-        query = query.where(MeterApprovalRequest.agent_id == agent_id)
+        query = query.where(MeterApprovalRequest.agent_profile_id == agent_id)
     
     if meter_id:
         query = query.where(MeterApprovalRequest.meter_id == meter_id)
@@ -110,7 +110,7 @@ async def get_approval_requests(
                 MeterApprovalRequestListResponse(
                     id=req.id,
                     meter_id=req.meter_id,
-                    agent_id=req.agent_id,
+                    agent_id=req.agent_profile_id,
                     status=req.status,
                     submitted_at=req.submitted_at,
                     reviewed_at=req.reviewed_at,
@@ -141,7 +141,7 @@ async def get_approval_requests(
 @router.post("/", response_model=ResponseModel[MeterApprovalRequestResponse])
 async def create_approval_request(
     request_data: MeterApprovalRequestCreate,
-    current_agent: Agent = Depends(get_current_agent),
+    current_agent: AgentProfile = Depends(get_current_agent),
     db: AsyncSession = Depends(get_db)
 ):
     """Submit a new approval request."""
@@ -160,7 +160,7 @@ async def create_approval_request(
     # Create approval request
     new_request = MeterApprovalRequest(
         meter_id=request_data.meter_id,
-        agent_id=current_agent.id,
+        agent_profile_id=current_agent.id,
         meter_data=request_data.meter_data,
         submission_notes=request_data.submission_notes,
         status=ApprovalStatus.PENDING
@@ -174,7 +174,7 @@ async def create_approval_request(
         data=MeterApprovalRequestResponse(
             id=new_request.id,
             meter_id=new_request.meter_id,
-            agent_id=new_request.agent_id,
+            agent_id=new_request.agent_profile_id,
             reviewer_id=new_request.reviewer_id,
             meter_data=new_request.meter_data,
             status=new_request.status,
@@ -189,7 +189,7 @@ async def create_approval_request(
 
 @router.get("/pending", response_model=ResponseModel[list[MeterApprovalRequestListResponse]])
 async def get_pending_requests(
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get all pending approval requests."""
@@ -197,7 +197,7 @@ async def get_pending_requests(
         select(MeterApprovalRequest)
         .options(
             selectinload(MeterApprovalRequest.meter),
-            selectinload(MeterApprovalRequest.agent).selectinload(Agent.user)
+            selectinload(MeterApprovalRequest.agent_profile).selectinload(AgentProfile.user)
         )
         .where(MeterApprovalRequest.status == ApprovalStatus.PENDING)
         .order_by(MeterApprovalRequest.submitted_at.asc())
@@ -209,7 +209,7 @@ async def get_pending_requests(
             MeterApprovalRequestListResponse(
                 id=req.id,
                 meter_id=req.meter_id,
-                agent_id=req.agent_id,
+                agent_id=req.agent_profile_id,
                 status=req.status,
                 submitted_at=req.submitted_at,
                 reviewed_at=req.reviewed_at,
@@ -233,7 +233,7 @@ async def get_pending_requests(
 @router.get("/{request_id}", response_model=ResponseModel[MeterApprovalRequestResponse])
 async def get_approval_request(
     request_id: uuid.UUID,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific approval request by ID."""
@@ -256,7 +256,7 @@ async def get_approval_request(
         data=MeterApprovalRequestResponse(
             id=approval_request.id,
             meter_id=approval_request.meter_id,
-            agent_id=approval_request.agent_id,
+            agent_id=approval_request.agent_profile_id,
             reviewer_id=approval_request.reviewer_id,
             meter_data=approval_request.meter_data,
             status=approval_request.status,
@@ -306,7 +306,7 @@ async def record_decision(
 async def approve_request(
     request_id: uuid.UUID,
     review_notes: Optional[str] = None,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Approve the submitted snapshot for the existing meter."""
@@ -318,7 +318,7 @@ async def approve_request(
 async def reject_request(
     request_id: uuid.UUID,
     review_notes: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Reject the submitted snapshot for the existing meter."""

@@ -1,9 +1,8 @@
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from typing import Optional, Dict, Any, List, Union
-import json
+from typing import Optional, List
 from datetime import datetime
 from uuid import UUID
-from app.models.user import UserRole, UserStatus
+from app.models.user import UserStatus
 
 
 class UserBase(BaseModel):
@@ -16,18 +15,17 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str = Field(..., min_length=8)
-    role: UserRole = UserRole.AGENT
+    role: str = Field(default="agent", min_length=1, max_length=64)
 
 
 class UserUpdate(BaseModel):
-    role: Optional[UserRole] = None
+    role: Optional[str] = Field(None, min_length=1, max_length=64)
+    roles: Optional[List[str]] = None
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     phone: Optional[str] = None
     department: Optional[str] = None
     region: Optional[str] = None
     status: Optional[UserStatus] = None
-    permissions: Optional[Dict[str, Any]] = None
-
 
     @field_validator("role", "status")
     @classmethod
@@ -39,27 +37,13 @@ class UserUpdate(BaseModel):
 
 class UserResponse(UserBase):
     id: UUID
-    role: UserRole
+    role: str
+    roles: List[str] = Field(default_factory=list)
     status: UserStatus
-    permissions: Optional[Union[Dict[str, Any], List[Any]]] = None
+    permissions: List[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: Optional[datetime] = None
     last_login: Optional[datetime] = None
-
-    # Pydantic v2 validator to coerce JSON strings to Python objects
-    @field_validator("permissions", mode="before")
-    @classmethod
-    def _validate_permissions(cls, value):
-        if value is None or isinstance(value, (dict, list)):
-            return value
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-                if isinstance(parsed, (dict, list)):
-                    return parsed
-            except Exception:
-                pass
-        return value
 
 
 class UserLogin(BaseModel):
@@ -84,7 +68,6 @@ class TokenData(BaseModel):
     refresh_id: Optional[str] = None
     user_id: Optional[UUID] = None
     email: Optional[str] = None
-    role: Optional[UserRole] = None
 
 
 class PasswordChange(BaseModel):
@@ -103,7 +86,8 @@ class UserListResponse(BaseModel):
     id: UUID
     email: str
     name: str
-    role: UserRole
+    role: str
+    roles: List[str] = Field(default_factory=list)
     status: UserStatus
     department: Optional[str] = None
     region: Optional[str] = None

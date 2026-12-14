@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.api.v1.endpoints.files import save_photo
-from app.auth.dependencies import require_admin
+from app.auth.dependencies import require_permission
 from app.auth.sessions import redis
 from app.auth.local_store import LocalStore
 from app.config import settings
@@ -119,7 +119,7 @@ def receipt(reading: SelfReading):
 async def issue_link(
     payload: NewLink,
     response: Response,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_permission("autolectura.review")),
     db: AsyncSession = Depends(get_db),
 ):
     private_response(response)
@@ -146,7 +146,7 @@ async def issue_link(
 @router.post("/links/{link_id}/revoke", status_code=204)
 async def revoke_link(
     link_id: UUID,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_permission("autolectura.review")),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(update(SelfReadingLink).where(
@@ -232,7 +232,7 @@ async def submit(
 async def review_queue(
     response: Response,
     offset: int = 0,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_permission("autolectura.review")),
     db: AsyncSession = Depends(get_db),
 ):
     private_response(response)
@@ -258,7 +258,7 @@ async def review_queue(
 @router.get("/review/{reading_id}/photo")
 async def review_photo(
     reading_id: UUID,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_permission("autolectura.review")),
     db: AsyncSession = Depends(get_db),
 ):
     item = await db.get(SelfReading, reading_id)
@@ -275,7 +275,7 @@ async def review_reading(
     reading_id: UUID,
     payload: Review,
     response: Response,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_permission("autolectura.review")),
     db: AsyncSession = Depends(get_db),
 ):
     private_response(response)

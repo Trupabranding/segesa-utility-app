@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 from typing import Optional
 from datetime import datetime
 from uuid import UUID
-from app.models.agent import AgentStatus
+from app.models.agent_profile import AgentStatus
 from app.schemas.common import Location
 
 

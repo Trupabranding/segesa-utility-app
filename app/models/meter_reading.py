@@ -12,7 +12,7 @@ class MeterReading(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     meter_id = Column(UUID(as_uuid=True), ForeignKey("meters.id"), nullable=False)
-    agent_id = Column(UUID(as_uuid=True), ForeignKey("agents.id"), nullable=False)
+    agent_profile_id = Column(UUID(as_uuid=True), ForeignKey("agent_profiles.id"), nullable=False)
     reading_value = Column(Float, nullable=False)
     photo_url = Column(String(500))
     notes = Column(Text)
@@ -23,7 +23,7 @@ class MeterReading(Base):
 
     # Relationships
     meter = relationship("Meter", back_populates="readings")
-    agent = relationship("Agent", back_populates="readings")
+    agent_profile = relationship("AgentProfile", back_populates="readings")
 
     def __repr__(self):
         return f"<MeterReading(id={self.id}, meter_id={self.meter_id}, value={self.reading_value})>"
