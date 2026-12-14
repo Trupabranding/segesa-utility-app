@@ -3,7 +3,7 @@ from typing import Literal
 import re
 from ipaddress import ip_address
 from urllib.parse import urlsplit
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from sqlalchemy.engine import make_url
 
 
@@ -14,6 +14,14 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://localhost:6379"
     enable_redis: bool = True
+
+    # Transactional email transport. Secrets stay outside mutable policy.
+    auth_smtp_host: str = ""
+    auth_smtp_port: int = Field(default=465, ge=1, le=65535)
+    auth_smtp_username: str = ""
+    auth_smtp_password: SecretStr = SecretStr("")
+    auth_email_from: str = ""
+    auth_web_origin: str = ""
     
     # JWT
     secret_key: str = Field(min_length=32)

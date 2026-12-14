@@ -12,7 +12,7 @@ def test_defaults_are_safe():
     assert policy.mfa_challenge_expiry_minutes == 5
 
 
-@pytest.mark.parametrize("field", ["password_recovery", "staff_invitations", "sso", "mfa"])
+@pytest.mark.parametrize("field", ["sso", "mfa"])
 def test_unavailable_features_cannot_be_enabled(field):
     with pytest.raises(ValidationError):
         SecurityPolicy.model_validate({field: True})

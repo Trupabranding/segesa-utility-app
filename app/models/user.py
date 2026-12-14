@@ -24,6 +24,7 @@ class User(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email = Column(String(255), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
+    email_verified_at = Column(DateTime(timezone=True))
     credential_version = Column(Integer, nullable=False, default=0, server_default='0')
     name = Column(String(255), nullable=False)
     role = Column(Enum(UserRole), nullable=False, default=UserRole.AGENT)

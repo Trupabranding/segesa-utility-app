@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_admin
+from app.auth.account_delivery import email_available
 from app.database import get_db
 from app.models.user import User
 from app.models.audit_log import AuditLog
@@ -13,7 +14,7 @@ router = APIRouter(dependencies=[Depends(require_admin)])
 
 def snapshot(row):
     return {"version": row.version, "policy": SecurityPolicy.model_validate(row.value).model_dump(),
-            "capabilities": {"password_recovery": False, "staff_invitations": False, "sso": False, "mfa": False},
+            "capabilities": {"password_recovery": email_available(), "staff_invitations": email_available(), "sso": False, "mfa": False},
             "public_registration": False}
 
 
@@ -37,6 +38,8 @@ async def update_settings(payload: SettingsUpdate, response: Response,
         raise HTTPException(409, "Configuration changed; reload before saving")
     old = SecurityPolicy.model_validate(row.value).model_dump()
     new = payload.policy.model_dump()
+    if (payload.policy.password_recovery or payload.policy.staff_invitations) and not email_available():
+        raise HTTPException(422, "Account email delivery is not configured")
     if old != new:
         row.value = new
         row.version += 1
