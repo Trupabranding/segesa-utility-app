@@ -4,6 +4,11 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy import MetaData
 from app.config import settings
 import re
+import os
+
+# Honor the validated dotenv setting before asyncpg creates connections.
+if settings.pgsslrootcert:
+    os.environ['PGSSLROOTCERT'] = settings.pgsslrootcert
 
 # Convert sync URL to async
 async_database_url = re.sub(r'^postgresql://', 'postgresql+asyncpg://', settings.database_url)
@@ -14,6 +19,9 @@ engine = create_async_engine(
     echo=False,
     pool_pre_ping=True,
     pool_recycle=300,
+    pool_timeout=5,
+    connect_args={'timeout': 5},
+    hide_parameters=True,
 )
 
 # Create async session factory

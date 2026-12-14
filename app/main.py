@@ -4,6 +4,9 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 import time
+import asyncio
+from redis.exceptions import RedisError
+from app.auth.sessions import redis
 import logging
 from uuid import uuid4
 from app.config import settings
@@ -113,8 +116,10 @@ async def health_check():
 async def readiness_check():
     try:
         async with engine.connect() as connection:
-            await connection.execute(text("SELECT PostGIS_Version()"))
-    except (SQLAlchemyError, OSError, TimeoutError):
+            await asyncio.wait_for(connection.execute(text("SELECT PostGIS_Version()")), timeout=5)
+        if not await asyncio.wait_for(redis.ping(), timeout=3):
+            return JSONResponse(status_code=503, content={"status": "unavailable"})
+    except (SQLAlchemyError, RedisError, OSError, TimeoutError):
         return JSONResponse(status_code=503, content={"status": "unavailable"})
     return {"status": "ready"}
 
@@ -132,4 +137,5 @@ async def root():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8000, proxy_headers=True,
+                forwarded_allow_ips=settings.forwarded_allow_ips)

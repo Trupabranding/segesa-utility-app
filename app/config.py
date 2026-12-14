@@ -1,6 +1,7 @@
 from pydantic_settings import BaseSettings
 from typing import Literal
 import re
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 from pydantic import Field, field_validator
 from sqlalchemy.engine import make_url
@@ -32,8 +33,22 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = False
     trusted_hosts: list[str] = ["localhost", "127.0.0.1", "testserver"]
     enable_api_docs: bool = False
+    forwarded_allow_ips: str = "127.0.0.1"
+    pgsslrootcert: str | None = None
     enable_archived_approvals: bool = False
     enable_autolectura: bool = False
+
+    @field_validator("forwarded_allow_ips")
+    @classmethod
+    def validate_proxy_ips(cls, value: str) -> str:
+        # Uvicorn 0.24 supports exact peer addresses, not CIDR matching.
+        entries = value.split(",")
+        for entry in entries:
+            try:
+                ip_address(entry)
+            except ValueError:
+                raise ValueError("FORWARDED_ALLOW_IPS must contain exact IP addresses without spaces or wildcards") from None
+        return value
 
     @field_validator("cors_origins", "trusted_hosts")
     @classmethod
@@ -51,6 +66,8 @@ class Settings(BaseSettings):
                 for label in value.split(".")
             ):
                 raise ValueError("TRUSTED_HOSTS requires lowercase hostnames without schemes, ports or paths")
+        if "127.0.0.1" not in values:
+            raise ValueError("TRUSTED_HOSTS must permit the loopback container health check")
         return values
 
     @field_validator("cors_origins")
@@ -71,6 +88,10 @@ class Settings(BaseSettings):
                     and parsed.netloc == parsed.netloc.lower()
                     and not any(ch in parsed.netloc for ch in ("\\", "%"))
                     and port != 0
+                    and not parsed.netloc.endswith(":")
+                    and (port is None or (parsed.scheme, port) not in {("http", 80), ("https", 443)})
+                    and (all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in parsed.hostname.split("."))
+                         or ":" in parsed.hostname)
                 )
             except ValueError:
                 valid = False
