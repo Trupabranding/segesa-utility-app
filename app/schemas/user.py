@@ -79,6 +79,7 @@ class RefreshRequest(BaseModel):
 
 
 class TokenData(BaseModel):
+    credential_version: int = 0
     session_id: Optional[str] = None
     refresh_id: Optional[str] = None
     user_id: Optional[UUID] = None
@@ -88,7 +89,14 @@ class TokenData(BaseModel):
 
 class PasswordChange(BaseModel):
     current_password: str
-    new_password: str = Field(..., min_length=8)
+    new_password: str = Field(..., min_length=12, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password exceeds bcrypt byte limit")
+        return value
 
 
 class UserListResponse(BaseModel):

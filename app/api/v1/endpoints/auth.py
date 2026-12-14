@@ -51,7 +51,7 @@ async def login(
     """Authenticate user and return access/refresh tokens."""
     await limit_login(request, user_credentials.email)
     # Find user by email
-    result = await db.execute(select(User).where(User.email == user_credentials.email))
+    result = await db.execute(select(User).where(User.email == user_credentials.email).with_for_update())
     user = result.scalar_one_or_none()
     
     if not user or not await run_in_threadpool(verify_password, user_credentials.password, user.password_hash):
@@ -74,7 +74,8 @@ async def login(
     token_data = {
         "sub": str(user.id),
         "email": user.email,
-        "role": user.role.value
+        "role": user.role.value,
+        "cv": user.credential_version
     }
     
     session_id, refresh_id = await create_session()
@@ -99,7 +100,9 @@ async def register(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    """Register a new user (admin only)."""
+    """Provision a staff account (admin only; no public signup)."""
+    if user_data.role == UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Administrator accounts require controlled provisioning")
     # Check if email already exists
     result = await db.execute(select(User).where(User.email == user_data.email))
     existing_user = result.scalar_one_or_none()
@@ -164,7 +167,7 @@ async def refresh_token(
     result = await db.execute(select(User).where(User.id == token_data.user_id))
     user = result.scalar_one_or_none()
     
-    if not user or user.status != UserStatus.ACTIVE:
+    if not user or user.status != UserStatus.ACTIVE or user.credential_version != token_data.credential_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive"
@@ -174,7 +177,8 @@ async def refresh_token(
     token_data_dict = {
         "sub": str(user.id),
         "email": user.email,
-        "role": user.role.value
+        "role": user.role.value,
+        "cv": user.credential_version
     }
     
     replacement = await rotate_session(token_data.session_id, token_data.refresh_id)

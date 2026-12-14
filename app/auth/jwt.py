@@ -72,7 +72,11 @@ def verify_token(token: str, expected_type: str) -> TokenData | None:
         email = claims["email"]
         if not isinstance(email, str) or not email:
             return None
+        version = claims.get('cv', 0)
+        if type(version) is not int or version < 0:
+            return None
         return TokenData(
+            credential_version=version,
             session_id=session_id,
             refresh_id=refresh_id,
             user_id=UUID(claims["sub"]),
