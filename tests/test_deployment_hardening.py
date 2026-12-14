@@ -33,3 +33,26 @@ def test_liveness_accepts_loopback_and_rejects_unknown_host():
 def test_documentation_disabled_by_default(path):
     with TestClient(app) as client:
         assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize("field,value", [
+    ("trusted_hosts", ["meter-app.trupabranding.com/"]),
+    ("trusted_hosts", ["https://meter-app.trupabranding.com"]),
+    ("trusted_hosts", ["meter-app.trupabranding.com:443"]),
+    ("cors_origins", ["https://meter-web.trupabranding.com/"]),
+    ("cors_origins", ["https://meter-web.trupabranding.com/path"]),
+])
+def test_malformed_ingress_settings_rejected(field, value):
+    with pytest.raises(ValueError):
+        Settings(database_url="postgresql://test:test@localhost/test",
+                 secret_key="test-only-key-not-for-any-deployment-123456",
+                 **{field: value})
+
+
+def test_valid_ingress_settings():
+    config = Settings(database_url="postgresql://test:test@localhost/test",
+                      secret_key="test-only-key-not-for-any-deployment-123456",
+                      trusted_hosts=["meter-app.trupabranding.com", "localhost", "127.0.0.1"],
+                      cors_origins=["https://meter-web.trupabranding.com"])
+    assert config.trusted_hosts[0] == "meter-app.trupabranding.com"
+    assert config.cors_origins == ["https://meter-web.trupabranding.com"]
