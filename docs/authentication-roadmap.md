@@ -56,3 +56,17 @@ Keep public registration disabled. Do not expose SSO/MFA until fully implemented
 For local integration testing, use a controlled TLS SMTP test server and HTTPS
 frontend origin, not actual staff addresses. Review concurrent consumption,
 reissue, delivery failure, and account enumeration before enabling on staging.
+
+
+### Existing staff and local development
+
+Authenticated staff can request verification at POST /auth/email/verification/request,
+confirm with POST /auth/email/verification/confirm (token body, same signed-in
+account), and check GET /auth/email/verification/status. Verification tokens
+expire after 30 minutes. The frontend must implement /verify-email and retain
+the fragment token safely while signing in if needed. Admins can POST
+/auth/invitations/resend or /auth/invitations/revoke with an email body.
+Resend requires a pending unexpired invitation; revoked invitations require
+a fresh issuance. Local testing may set APP_ENV=local and AUTH_WEB_ORIGIN=http://localhost:3000
+with that origin in CORS_ORIGINS. Remote origins always require HTTPS.
+SMTP TLS is unchanged. Never use real recipients in local testing.

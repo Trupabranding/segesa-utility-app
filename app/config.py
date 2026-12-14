@@ -9,6 +9,7 @@ from sqlalchemy.engine import make_url
 
 class Settings(BaseSettings):
     # Database
+    app_env: Literal["local", "staging", "production"] = "production"
     database_url: str
     
     # Redis

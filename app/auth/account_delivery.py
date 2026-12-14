@@ -11,16 +11,27 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
+def valid_web_origin(config):
+    try:
+        origin = urlsplit(config.auth_web_origin)
+        local = (config.app_env == "local" and origin.scheme == "http"
+                 and origin.hostname in {"localhost", "127.0.0.1", "::1"})
+        return bool((origin.scheme == "https" or local) and origin.hostname
+                    and not (origin.username or origin.password or origin.path
+                             or origin.query or origin.fragment)
+                    and config.auth_web_origin in config.cors_origins
+                    and config.auth_web_origin == f"{origin.scheme}://{origin.netloc}")
+    except ValueError:
+        return False
+
+
 def email_available():
     if not all((settings.auth_smtp_host, settings.auth_smtp_username,
                 settings.auth_smtp_password.get_secret_value(), settings.auth_email_from,
                 settings.auth_web_origin)):
         return False
     try:
-        origin = urlsplit(settings.auth_web_origin)
-        if (origin.scheme != "https" or not origin.hostname or origin.username
-                or origin.password or origin.path or origin.query or origin.fragment
-                or settings.auth_web_origin not in settings.cors_origins):
+        if not valid_web_origin(settings):
             return False
         TypeAdapter(EmailStr).validate_python(settings.auth_email_from)
     except (ValueError, ValidationError):
@@ -31,7 +42,8 @@ def email_available():
 def deliver(email: str, purpose: str, token: str):
     if not email_available():
         return
-    path = "/reset-password" if purpose == "recovery" else "/accept-invitation"
+    path = {"recovery": "/reset-password", "invitation": "/accept-invitation",
+            "verification": "/verify-email"}[purpose]
     link = settings.auth_web_origin + path + "#token=" + token
     msg = EmailMessage()
     msg["From"] = settings.auth_email_from

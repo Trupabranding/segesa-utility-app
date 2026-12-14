@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.auth.account_delivery import deliver, email_available
-from app.auth.dependencies import require_admin
+from app.auth.dependencies import require_admin, get_current_user
 from app.auth.jwt import get_password_hash
 from app.auth.local_store import LocalStore
 from app.auth.sessions import redis
@@ -44,10 +44,9 @@ class InvitationRequest(RecoveryRequest):
     role: Literal["manager", "agent"]
 
 
-class CompleteAccount(BaseModel):
+class AccountTokenInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: SecretStr
-    new_password: SecretStr
 
     @field_validator("token")
     @classmethod
@@ -56,6 +55,10 @@ class CompleteAccount(BaseModel):
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", value.get_secret_value()):
             raise ValueError("Invalid account token")
         return value
+
+
+class CompleteAccount(AccountTokenInput):
+    new_password: SecretStr
 
     @field_validator("new_password")
     @classmethod
@@ -258,7 +261,8 @@ async def capabilities(response: Response, db: AsyncSession = Depends(get_db)):
     no_store(response)
     current = await policy(db)
     available = email_available()
-    return {"password_recovery": available and current.password_recovery,
+    return {"email_verification": available,
+            "password_recovery": available and current.password_recovery,
             "staff_invitations": available and current.staff_invitations,
             "sso": False, "mfa": False, "public_registration": False}
 
@@ -268,3 +272,100 @@ async def sso_providers(response: Response):
     """No providers are advertised until validated OIDC is implemented."""
     no_store(response)
     return {"providers": []}
+
+
+@router.get("/email/verification/status")
+async def verification_status(response: Response, user: User = Depends(get_current_user)):
+    no_store(response)
+    return {"verified": user.email_verified_at is not None}
+
+
+@router.post("/email/verification/request", status_code=202)
+async def verification_request(request: Request, response: Response,
+                               background: BackgroundTasks,
+                               user: User = Depends(get_current_user),
+                               db: AsyncSession = Depends(get_db)):
+    no_store(response)
+    if not email_available():
+        raise HTTPException(503, "Account service unavailable")
+    email = user.email.lower()
+    await throttle(request, "email-verification", str(user.id))
+    await lock_email(db, email)
+    users = await matching_users(db, email)
+    if len(users) != 1 or users[0].id != user.id or users[0].status != UserStatus.ACTIVE:
+        raise HTTPException(409, "Account verification unavailable")
+    account = users[0]
+    if account.email_verified_at is not None:
+        return GENERIC
+    token = await issue(db, email, "verification", timedelta(minutes=30),
+                        user_id=account.id, credential_version=account.credential_version)
+    recipient = account.email
+    await db.commit()
+    background.add_task(deliver, recipient, "verification", token)
+    return GENERIC
+
+
+@router.post("/email/verification/confirm")
+async def verification_confirm(payload: AccountTokenInput, request: Request,
+                               response: Response, user: User = Depends(get_current_user),
+                               db: AsyncSession = Depends(get_db)):
+    no_store(response)
+    token_digest = digest(payload.token.get_secret_value())
+    await throttle(request, "email-verification-confirm", str(user.id))
+    email = user.email.lower()
+    await lock_email(db, email)
+    users = await matching_users(db, email)
+    token = (await db.execute(select(AccountToken).where(AccountToken.digest == token_digest)
+                              .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+    timestamp = now()
+    if (len(users) != 1 or users[0].id != user.id or token is None
+            or token.purpose != "verification" or token.user_id != user.id
+            or token.email != email or token.consumed_at is not None
+            or token.expires_at <= timestamp or users[0].status != UserStatus.ACTIVE
+            or users[0].credential_version != token.credential_version):
+        raise invalid()
+    users[0].email_verified_at = timestamp
+    token.consumed_at = timestamp
+    db.add(AuditLog(user_id=user.id, entity_type="user", entity_id=user.id,
+                    action="email_verified"))
+    await db.commit()
+    return {"verified": True}
+
+
+@router.post("/invitations/resend", status_code=202)
+async def resend_invitation(payload: RecoveryRequest, request: Request, response: Response,
+                            background: BackgroundTasks, admin: User = Depends(require_admin),
+                            db: AsyncSession = Depends(get_db)):
+    no_store(response)
+    await require_feature(db, "staff_invitations")
+    email = str(payload.email).lower()
+    await throttle(request, "invitation", str(admin.id))
+    await lock_email(db, email)
+    if await matching_users(db, email):
+        raise HTTPException(409, "Account already exists")
+    previous = (await db.execute(select(AccountToken).where(
+        AccountToken.email == email, AccountToken.purpose == "invitation",
+        AccountToken.consumed_at.is_(None), AccountToken.expires_at > now()
+    ).order_by(AccountToken.created_at.desc()).limit(1).with_for_update())).scalar_one_or_none()
+    if previous is None or previous.role not in ("manager", "agent"):
+        raise HTTPException(404, "Pending invitation not found")
+    settings = await policy(db)
+    token = await issue(db, email, "invitation", timedelta(hours=settings.invitation_expiry_hours),
+                        name=previous.name, role=previous.role, issued_by=admin.id)
+    db.add(AuditLog(user_id=admin.id, entity_type="account_invitation", action="resend"))
+    await db.commit()
+    background.add_task(deliver, email, "invitation", token)
+    return {"success": True, "message": "Invitation accepted for delivery"}
+
+
+@router.post("/invitations/revoke")
+async def revoke_invitation(payload: RecoveryRequest, request: Request, response: Response,
+                            admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    no_store(response)
+    email = str(payload.email).lower()
+    await throttle(request, "invitation-revoke", str(admin.id))
+    await lock_email(db, email)
+    await revoke_tokens(db, email, "invitation", now())
+    db.add(AuditLog(user_id=admin.id, entity_type="account_invitation", action="revoke"))
+    await db.commit()
+    return {"success": True, "message": "Pending invitations revoked"}
