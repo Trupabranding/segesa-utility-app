@@ -79,6 +79,7 @@ class RefreshRequest(BaseModel):
 
 
 class TokenData(BaseModel):
+    credential_version: int = 0
     session_id: Optional[str] = None
     refresh_id: Optional[str] = None
     user_id: Optional[UUID] = None
