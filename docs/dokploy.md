@@ -20,3 +20,14 @@ Use the [staging environment template](../.env.example) as the starting point fo
 - API documentation and OpenAPI are disabled by default. Set `ENABLE_API_DOCS=true` only for controlled development or protected staging.
 - The image health check uses loopback `/health`. Check `/ready` separately. Investigate shutdowns using Docker events and deployment history; an unhealthy status alone does not prove a restart.
 - Rotate any previously committed database credentials and signing keys that were used. Removing example values does not revoke them.
+
+### Staging domains
+
+Set runtime values exactly as follows (no trailing slash):
+
+```env
+TRUSTED_HOSTS=["meter-app.trupabranding.com","localhost","127.0.0.1"]
+CORS_ORIGINS=["https://meter-web.trupabranding.com"]
+```
+
+Production must use its own domains, database role, Redis credentials and signing key. Never copy staging secrets into production. Verify the proxy trust boundary before changing FORWARDED_ALLOW_IPS.
