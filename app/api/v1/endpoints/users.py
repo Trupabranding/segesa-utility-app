@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, or_
 from typing import Optional
+from uuid import UUID
+from starlette.concurrency import run_in_threadpool
 from app.database import get_db
 from app.auth.dependencies import get_current_user, require_admin, require_manager_or_admin
 from app.auth.jwt import get_password_hash, verify_password
@@ -216,14 +218,14 @@ async def delete_user(
 
 @router.post("/{user_id}/change-password", response_model=ResponseModel)
 async def change_password(
-    user_id: str,
+    user_id: UUID,
     password_change: PasswordChange,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Change user password (own account or admin for others)."""
+    """Change own password; administrator-assisted recovery is separate."""
     # Check if user can change this password
-    if current_user.id != user_id and current_user.role != UserRole.ADMIN:
+    if current_user.id != user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Can only change your own password"
@@ -240,14 +242,14 @@ async def change_password(
     
     # Verify current password (only for own account)
     if current_user.id == user_id:
-        if not verify_password(password_change.current_password, user.password_hash):
+        if not await run_in_threadpool(verify_password, password_change.current_password, user.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current password is incorrect"
             )
     
     # Update password
-    user.password_hash = get_password_hash(password_change.new_password)
+    user.password_hash = await run_in_threadpool(get_password_hash, password_change.new_password)
     await db.commit()
     
     return ResponseModel(message="Password changed successfully")
