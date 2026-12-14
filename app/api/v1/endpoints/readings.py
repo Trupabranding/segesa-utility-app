@@ -9,19 +9,19 @@ from geoalchemy2.shape import to_shape
 from app.models.meter_assignment import AssignmentStatus, MeterAssignment
 from app.api.v1.endpoints.files import lock_evidence, stored_file
 from app.database import get_db
-from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
+from app.auth.dependencies import get_current_user, get_current_agent, get_user_permissions, require_permission
 from app.models.meter_reading import MeterReading
 from app.models.meter import Meter
 from app.models.agent import Agent
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.schemas.meter_reading import MeterReadingCreate, MeterReadingUpdate, MeterReadingResponse, MeterReadingListResponse
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse, Location
 
 router = APIRouter()
 
 
-def scope_readings(query, user: User):
-    if user.role == UserRole.AGENT:
+def scope_readings(query, user: User, permissions: set[str]):
+    if "readings.review" not in permissions:
         return query.where(
             MeterReading.agent_id.in_(select(Agent.id).where(Agent.user_id == user.id))
         )
@@ -72,7 +72,8 @@ async def get_readings(
     if verified is not None:
         query = query.where(MeterReading.verified == verified)
     
-    query = scope_readings(query, current_user)
+    perms = await get_user_permissions(current_user.id, db)
+    query = scope_readings(query, current_user, perms)
 
     # Get total count
     count_query = select(func.count()).select_from(query.subquery())
@@ -239,8 +240,9 @@ async def get_reading(
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific meter reading by ID."""
+    perms = await get_user_permissions(current_user.id, db)
     result = await db.execute(
-        scope_readings(select(MeterReading).where(MeterReading.id == reading_id), current_user)
+        scope_readings(select(MeterReading).where(MeterReading.id == reading_id), current_user, perms)
     )
     reading = result.scalar_one_or_none()
     
@@ -271,7 +273,7 @@ async def get_reading(
 async def update_reading(
     reading_id: UUID,
     reading_update: MeterReadingUpdate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a meter reading (admin/manager only)."""
@@ -343,7 +345,8 @@ async def get_meter_readings(
         .order_by(MeterReading.created_at.desc())
     )
     
-    result = await db.execute(scope_readings(base_query, current_user))
+    perms = await get_user_permissions(current_user.id, db)
+    result = await db.execute(scope_readings(base_query, current_user, perms))
     readings = result.scalars().all()
     
     return ResponseModel(
@@ -376,7 +379,7 @@ async def get_meter_readings(
 @router.post("/{reading_id}/verify", response_model=ResponseModel)
 async def verify_reading(
     reading_id: UUID,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Verify a meter reading (admin/manager only)."""

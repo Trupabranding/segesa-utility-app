@@ -12,7 +12,8 @@ async def test_inspector_cannot_fetch_another_upload(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/disposable")
     monkeypatch.setenv("SECRET_KEY", "test-signing-key-for-evidence-only")
     files = importlib.import_module("app.api.v1.endpoints.files")
-    user = SimpleNamespace(id=uuid4(), role=files.UserRole.AGENT)
+    monkeypatch.setattr(files, "get_user_permissions", AsyncMock(return_value={"readings.submit"}))
+    user = SimpleNamespace(id=uuid4())
     db = AsyncMock()
     with pytest.raises(HTTPException) as exc:
         await files.get_file(f"{uuid4().hex}-{uuid4()}.jpg", user, db)

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.auth.dependencies import require_admin
+from app.auth.dependencies import require_permission
 from app.auth.account_delivery import email_available
 from app.database import get_db
 from app.models.user import User
@@ -9,7 +9,7 @@ from app.models.audit_log import AuditLog
 from app.models.system_settings import SystemSettings
 from app.schemas.system_settings import SecurityPolicy, SettingsUpdate
 
-router = APIRouter(dependencies=[Depends(require_admin)])
+router = APIRouter(dependencies=[Depends(require_permission("configurations.manage"))])
 
 
 def snapshot(row):
@@ -29,7 +29,7 @@ async def read_settings(response: Response, db: AsyncSession = Depends(get_db)):
 
 @router.put("")
 async def update_settings(payload: SettingsUpdate, response: Response,
-                          user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+                          user: User = Depends(require_permission("configurations.manage")), db: AsyncSession = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
     row = (await db.execute(select(SystemSettings).where(SystemSettings.id == 1).with_for_update())).scalar_one_or_none()
     if row is None:

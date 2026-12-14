@@ -4,7 +4,7 @@ from sqlalchemy import select, func, or_, and_
 from sqlalchemy.orm import selectinload
 from typing import Optional
 from app.database import get_db
-from app.auth.dependencies import get_current_user, require_manager_or_admin
+from app.auth.dependencies import get_current_user, require_permission
 from app.models.meter import Meter, MeterType, MeterPriority, MeterStatus
 from app.models.meter_assignment import MeterAssignment
 from app.models.user import User
@@ -12,7 +12,6 @@ from app.schemas.meter import MeterCreate, MeterUpdate, MeterResponse, MeterList
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse, Location
 from geoalchemy2.shape import to_shape
 from sqlalchemy.exc import SQLAlchemyError
-from app.models.user import UserRole
 
 router = APIRouter()
 
@@ -26,7 +25,7 @@ async def get_meters(
     location_id: Optional[str] = Query(None, description="Filter by location ID"),
     assigned: Optional[bool] = Query(None, description="Filter by assignment status"),
     search: Optional[str] = Query(None, description="Search by serial number or address"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of meters with optional filtering."""
@@ -110,16 +109,10 @@ async def get_meters(
 @router.post("/", response_model=ResponseModel[MeterResponse])
 async def create_meter(
     meter_data: MeterCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("meters.create")),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new meter using nested payload structure."""
-    # Allow AGENT, MANAGER, ADMIN
-    if current_user.role not in [UserRole.AGENT, UserRole.MANAGER, UserRole.ADMIN]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. Agent, manager or admin role required"
-        )
     # Extract key fields from nested payload
     serial_number = meter_data.meterDetails.serialNumber
     meter_type = meter_data.meterDetails.meterType
@@ -212,7 +205,7 @@ async def get_nearby_meters(
     lng: float = Query(..., ge=-180, le=180, description="Longitude"),
     radius: float = Query(1000, ge=0, description="Radius in meters"),
     limit: int = Query(20, ge=1, le=100, description="Maximum number of results"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get meters within a specified radius of given coordinates."""
@@ -251,7 +244,7 @@ async def get_nearby_meters(
 
 @router.get("/unassigned", response_model=ResponseModel[list[MeterListResponse]])
 async def get_unassigned_meters(
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get meters that are not currently assigned."""
@@ -293,7 +286,7 @@ async def get_unassigned_meters(
 @router.get("/{meter_id}", response_model=ResponseModel[MeterResponse])
 async def get_meter(
     meter_id: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific meter by ID."""
@@ -333,7 +326,7 @@ async def get_meter(
 async def update_meter(
     meter_id: str,
     meter_update: MeterUpdate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a meter."""
@@ -387,7 +380,7 @@ async def update_meter(
 @router.delete("/{meter_id}", response_model=ResponseModel)
 async def delete_meter(
     meter_id: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a meter."""

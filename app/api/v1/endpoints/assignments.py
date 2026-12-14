@@ -5,7 +5,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional
 from uuid import UUID
 from app.database import get_db
-from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
+from app.auth.dependencies import get_current_user, get_current_agent, require_permission
 from app.models.meter_assignment import MeterAssignment, AssignmentStatus
 from app.models.meter import Meter
 from app.models.agent import Agent, AgentStatus
@@ -64,7 +64,7 @@ async def get_assignments(
     status: Optional[AssignmentStatus] = Query(None, description="Filter by status"),
     agent_id: Optional[str] = Query(None, description="Filter by agent ID"),
     meter_id: Optional[str] = Query(None, description="Filter by meter ID"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of assignments with optional filtering."""
@@ -209,7 +209,7 @@ async def get_my_assignments(
 @router.post("/", response_model=ResponseModel[MeterAssignmentResponse])
 async def create_assignment(
     assignment_data: MeterAssignmentCreate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new meter assignment."""
@@ -246,7 +246,7 @@ async def create_assignment(
 @router.post("/bulk", response_model=ResponseModel)
 async def bulk_assign(
     bulk_data: BulkAssignmentRequest,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Bulk assign meters to agents."""
@@ -290,7 +290,7 @@ async def bulk_assign(
 async def update_assignment(
     assignment_id: UUID,
     assignment_update: MeterAssignmentUpdate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Update an assignment."""
@@ -330,7 +330,7 @@ async def update_assignment(
 @router.get("/agent/{agent_id}", response_model=ResponseModel[list[MeterAssignmentListResponse]])
 async def get_agent_assignments(
     agent_id: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get all assignments for a specific agent."""

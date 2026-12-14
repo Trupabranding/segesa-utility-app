@@ -7,11 +7,12 @@ from redis.exceptions import RedisError
 from starlette.concurrency import run_in_threadpool
 from app.database import get_db
 from app.auth.jwt import verify_password, get_password_hash, create_access_token, create_refresh_token, verify_refresh_token
-from app.auth.dependencies import get_current_user, require_admin, get_access_claims
+from app.auth.dependencies import get_current_user, get_user_permissions, require_permission, get_access_claims
 from app.auth.local_store import LocalStore
 from app.auth.sessions import create_session, rotate_session, revoke_session, redis
 from app.config import settings
-from app.models.user import User, UserRole, UserStatus
+from app.models.rbac import Role, UserRoleAssignment
+from app.models.user import User, UserStatus
 from app.schemas.user import UserLogin, UserCreate, Token, UserResponse, RefreshRequest, TokenData
 from app.schemas.common import ResponseModel
 
@@ -79,7 +80,6 @@ async def login(
     token_data = {
         "sub": str(user.id),
         "email": user.email,
-        "role": user.role.value,
         "cv": user.credential_version
     }
     
@@ -102,12 +102,15 @@ async def login(
 @router.post("/register", response_model=ResponseModel[UserResponse])
 async def register(
     user_data: UserCreate,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_permission("users.invite")),
     db: AsyncSession = Depends(get_db)
 ):
     """Provision a staff account (admin only; no public signup)."""
-    if user_data.role == UserRole.ADMIN:
+    if user_data.role == "admin":
         raise HTTPException(status_code=403, detail="Administrator accounts require controlled provisioning")
+    role_row = (await db.execute(select(Role).where(Role.name == user_data.role))).scalar_one_or_none()
+    if role_row is None:
+        raise HTTPException(status_code=400, detail="Unknown role")
     # Share the invitation email lock to prevent case-variant duplicate provisioning.
     email = str(user_data.email).lower()
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:email, 0))"), {"email": email})
@@ -126,27 +129,30 @@ async def register(
         email=email,
         password_hash=hashed_password,
         name=user_data.name,
-        role=user_data.role,
         phone=user_data.phone,
         department=user_data.department,
         region=user_data.region
     )
     
     db.add(new_user)
+    await db.flush()
+    db.add(UserRoleAssignment(user_id=new_user.id, role_id=role_row.id))
     await db.commit()
     await db.refresh(new_user)
+    perms = sorted(await get_user_permissions(new_user.id, db))
     
     return ResponseModel(
         data=UserResponse(
             id=new_user.id,
             email=new_user.email,
             name=new_user.name,
-            role=new_user.role,
+            role=new_user.primary_role,
+            roles=new_user.role_names,
             status=new_user.status,
             phone=new_user.phone,
             department=new_user.department,
             region=new_user.region,
-            permissions=new_user.permissions,
+            permissions=perms,
             created_at=new_user.created_at,
             updated_at=new_user.updated_at,
             last_login=new_user.last_login
@@ -184,7 +190,6 @@ async def refresh_token(
     token_data_dict = {
         "sub": str(user.id),
         "email": user.email,
-        "role": user.role.value,
         "cv": user.credential_version
     }
     
@@ -211,19 +216,24 @@ async def logout(claims: TokenData = Depends(get_access_claims)):
 
 
 @router.get("/me", response_model=ResponseModel[UserResponse])
-async def get_current_user_info(current_user: User = Depends(get_current_user)):
+async def get_current_user_info(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """Get current user information."""
+    perms = sorted(await get_user_permissions(current_user.id, db))
     return ResponseModel(
         data=UserResponse(
             id=current_user.id,
             email=current_user.email,
             name=current_user.name,
-            role=current_user.role,
+            role=current_user.primary_role,
+            roles=current_user.role_names,
             status=current_user.status,
             phone=current_user.phone,
             department=current_user.department,
             region=current_user.region,
-            permissions=current_user.permissions,
+            permissions=perms,
             created_at=current_user.created_at,
             updated_at=current_user.updated_at,
             last_login=current_user.last_login

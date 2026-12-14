@@ -1,14 +1,15 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select, or_
+from sqlalchemy import delete, func, select, or_
 from typing import Optional
 from uuid import UUID
 from starlette.concurrency import run_in_threadpool
 from app.database import get_db
-from app.auth.dependencies import get_current_user, require_admin, require_manager_or_admin
+from app.auth.dependencies import get_current_user, get_user_permissions, require_permission
 from app.auth.jwt import get_password_hash, verify_password
 from app.models.agent import Agent
-from app.models.user import User, UserRole, UserStatus
+from app.models.rbac import Role, UserRoleAssignment
+from app.models.user import User, UserStatus
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserListResponse, PasswordChange
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse
 
@@ -19,9 +20,9 @@ router = APIRouter()
 async def get_users(
     pagination: PaginationParams = Depends(),
     search: Optional[str] = Query(None, description="Search by name or email"),
-    role: Optional[UserRole] = Query(None, description="Filter by role"),
+    role: Optional[str] = Query(None, description="Filter by role"),
     status_filter: Optional[UserStatus] = Query(None, alias="status", description="Filter by status"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("users.view")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of users with optional filtering."""
@@ -37,7 +38,11 @@ async def get_users(
         )
     
     if role:
-        query = query.where(User.role == role)
+        query = (
+            query.join(UserRoleAssignment, UserRoleAssignment.user_id == User.id)
+            .join(Role, Role.id == UserRoleAssignment.role_id)
+            .where(Role.name == role)
+        )
     
     if status_filter:
         query = query.where(User.status == status_filter)
@@ -64,7 +69,8 @@ async def get_users(
                     id=user.id,
                     email=user.email,
                     name=user.name,
-                    role=user.role,
+                    role=user.primary_role,
+                    roles=user.role_names,
                     status=user.status,
                     department=user.department,
                     region=user.region,
@@ -84,7 +90,7 @@ async def get_users(
 @router.get("/{user_id}", response_model=ResponseModel[UserResponse])
 async def get_user(
     user_id: UUID,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("users.view")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific user by ID."""
@@ -96,18 +102,20 @@ async def get_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found"
         )
-    
+
+    perms = sorted(await get_user_permissions(user.id, db))
     return ResponseModel(
         data=UserResponse(
             id=user.id,
             email=user.email,
             name=user.name,
-            role=user.role,
+            role=user.primary_role,
+            roles=user.role_names,
             status=user.status,
             phone=user.phone,
             department=user.department,
             region=user.region,
-            permissions=user.permissions,
+            permissions=perms,
             created_at=user.created_at,
             updated_at=user.updated_at,
             last_login=user.last_login
@@ -117,9 +125,9 @@ async def get_user(
 
 @router.put("/{user_id}", response_model=ResponseModel[UserResponse])
 async def update_user(
-    user_id: str,
+    user_id: UUID,
     user_update: UserUpdate,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_permission("users.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a user (admin only)."""
@@ -133,22 +141,29 @@ async def update_user(
         )
     
     update_data = user_update.model_dump(exclude_unset=True)
-    role = update_data.get("role", user.role)
+    requested_roles = update_data.pop("roles", None)
+    requested_role = update_data.pop("role", None)
+    target_roles = (
+        sorted(set(requested_roles))
+        if requested_roles is not None
+        else ([requested_role] if requested_role is not None else sorted(user.role_names))
+    )
+    current_roles = sorted(user.role_names)
     account_status = update_data.get("status", user.status)
 
-    if user.role == UserRole.ADMIN and (role != user.role or account_status != user.status):
+    if "admin" in current_roles and (target_roles != current_roles or account_status != user.status):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator access cannot be changed from staff management",
         )
 
-    if role == UserRole.ADMIN and user.role != UserRole.ADMIN:
+    if "admin" in target_roles and "admin" not in current_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator roles cannot be assigned from staff management",
         )
 
-    if role == UserRole.AGENT and role != user.role:
+    if "agent" in target_roles and "agent" not in current_roles:
         agent_result = await db.execute(select(Agent.id).where(Agent.user_id == user.id))
         if agent_result.scalar_one_or_none() is None:
             raise HTTPException(
@@ -156,7 +171,15 @@ async def update_user(
                 detail="Create an inspector profile before assigning the inspector role",
             )
 
-    if role != user.role or account_status != user.status:
+    if target_roles != current_roles:
+        role_rows = (await db.execute(select(Role).where(Role.name.in_(target_roles)))).scalars().all() if target_roles else []
+        if len(role_rows) != len(target_roles):
+            raise HTTPException(status_code=400, detail="Unknown role")
+        await db.execute(delete(UserRoleAssignment).where(UserRoleAssignment.user_id == user.id))
+        for role_row in role_rows:
+            db.add(UserRoleAssignment(user_id=user.id, role_id=role_row.id))
+
+    if target_roles != current_roles or account_status != user.status:
         user.credential_version += 1
 
     for field, value in update_data.items():
@@ -164,18 +187,20 @@ async def update_user(
     
     await db.commit()
     await db.refresh(user)
+    perms = sorted(await get_user_permissions(user.id, db))
     
     return ResponseModel(
         data=UserResponse(
             id=user.id,
             email=user.email,
             name=user.name,
-            role=user.role,
+            role=user.primary_role,
+            roles=user.role_names,
             status=user.status,
             phone=user.phone,
             department=user.department,
             region=user.region,
-            permissions=user.permissions,
+            permissions=perms,
             created_at=user.created_at,
             updated_at=user.updated_at,
             last_login=user.last_login
@@ -186,8 +211,8 @@ async def update_user(
 
 @router.delete("/{user_id}", response_model=ResponseModel)
 async def delete_user(
-    user_id: str,
-    current_user: User = Depends(require_admin),
+    user_id: UUID,
+    current_user: User = Depends(require_permission("users.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Soft delete a user (admin only)."""
@@ -206,7 +231,7 @@ async def delete_user(
             detail="User not found"
         )
     
-    if user.role == UserRole.ADMIN:
+    if "admin" in user.role_names:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator access cannot be changed from staff management",

@@ -6,7 +6,7 @@ from typing import Optional, Literal, Annotated
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 import uuid
 from app.database import get_db
-from app.auth.dependencies import get_current_user, get_current_agent, require_manager_or_admin
+from app.auth.dependencies import get_current_user, get_current_agent, require_permission
 from app.models.meter_approval_request import MeterApprovalRequest, ApprovalStatus
 from app.models.meter import Meter
 from app.models.meter_reading import MeterReading
@@ -66,7 +66,7 @@ async def get_approval_requests(
     status: Optional[ApprovalStatus] = Query(None, description="Filter by status"),
     agent_id: Optional[str] = Query(None, description="Filter by agent ID"),
     meter_id: Optional[str] = Query(None, description="Filter by meter ID"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of approval requests with optional filtering."""
@@ -189,7 +189,7 @@ async def create_approval_request(
 
 @router.get("/pending", response_model=ResponseModel[list[MeterApprovalRequestListResponse]])
 async def get_pending_requests(
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get all pending approval requests."""
@@ -233,7 +233,7 @@ async def get_pending_requests(
 @router.get("/{request_id}", response_model=ResponseModel[MeterApprovalRequestResponse])
 async def get_approval_request(
     request_id: uuid.UUID,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific approval request by ID."""
@@ -306,7 +306,7 @@ async def record_decision(
 async def approve_request(
     request_id: uuid.UUID,
     review_notes: Optional[str] = None,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Approve the submitted snapshot for the existing meter."""
@@ -318,7 +318,7 @@ async def approve_request(
 async def reject_request(
     request_id: uuid.UUID,
     review_notes: str,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("readings.review")),
     db: AsyncSession = Depends(get_db)
 ):
     """Reject the submitted snapshot for the existing meter."""

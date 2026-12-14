@@ -221,29 +221,31 @@ async def enabled_policy():
 
 async def _create_staff_user(
     *,
-    role=None,
+    role: str = "admin",
     verified: bool = True,
     status=None,
 ):
     from app.auth.jwt import create_access_token, get_password_hash
     from app.auth.sessions import create_session
     from app.database import AsyncSessionLocal
-    from app.models.user import User, UserRole, UserStatus
+    from app.models.rbac import Role, UserRoleAssignment
+    from app.models.user import User, UserStatus
 
-    role = role or UserRole.ADMIN
     status = status or UserStatus.ACTIVE
     email = f"staff-{uuid4().hex}@example.com"
     async with AsyncSessionLocal() as db:
+        role_row = (await db.execute(select(Role).where(Role.name == role))).scalar_one()
         user = User(
             email=email,
             password_hash=get_password_hash("initial-strong-password-123"),
             name="Test Staff",
-            role=role,
             status=status,
             email_verified_at=datetime.now(timezone.utc) if verified else None,
             credential_version=0,
         )
         db.add(user)
+        await db.flush()
+        db.add(UserRoleAssignment(user_id=user.id, role_id=role_row.id))
         await db.commit()
         await db.refresh(user)
     sid, _ = await create_session()
@@ -251,7 +253,6 @@ async def _create_staff_user(
         data={
             "sub": str(user.id),
             "email": user.email,
-            "role": user.role.value,
             "sid": sid,
             "cv": user.credential_version,
         },
@@ -288,9 +289,9 @@ async def test_concurrent_invitation_acceptance_allows_only_one_winner(
     from app.main import app
     from app.models.account_token import AccountToken
     from app.models.agent import Agent, AgentStatus
-    from app.models.user import User, UserRole
+    from app.models.user import User
 
-    admin, admin_headers = await _create_staff_user(role=UserRole.ADMIN)
+    admin, admin_headers = await _create_staff_user(role="admin")
     invitee_email = f"inspector-{uuid4().hex}@example.com"
     raw_token = "I" * 43
     try:
@@ -330,7 +331,7 @@ async def test_concurrent_invitation_acceptance_allows_only_one_winner(
                 await db.execute(select(User).where(func.lower(User.email) == invitee_email))
             ).scalars().all()
             assert len(users) == 1
-            assert users[0].role == UserRole.AGENT
+            assert "agent" in users[0].role_names
             assert users[0].email_verified_at is not None
             assert users[0].credential_version == 1
 
@@ -354,10 +355,9 @@ async def test_invitation_authorization_resend_and_revoke(
     from app.database import AsyncSessionLocal
     from app.main import app
     from app.models.account_token import AccountToken
-    from app.models.user import UserRole
 
-    admin, admin_headers = await _create_staff_user(role=UserRole.ADMIN)
-    manager, manager_headers = await _create_staff_user(role=UserRole.MANAGER)
+    admin, admin_headers = await _create_staff_user(role="admin")
+    manager, manager_headers = await _create_staff_user(role="manager")
     invitee_email = f"manager-{uuid4().hex}@example.com"
     try:
         async with AsyncClient(app=app, base_url="http://127.0.0.1:8000") as client:
@@ -423,17 +423,15 @@ async def test_recovery_enumeration_protection_and_credential_invalidation(
     from app.database import AsyncSessionLocal
     from app.main import app
     from app.models.account_token import AccountToken
-    from app.models.user import UserRole
 
-    unverified, _ = await _create_staff_user(role=UserRole.AGENT, verified=False)
-    verified, verified_headers = await _create_staff_user(role=UserRole.AGENT, verified=True)
+    unverified, _ = await _create_staff_user(role="agent", verified=False)
+    verified, verified_headers = await _create_staff_user(role="agent", verified=True)
     missing_email = f"missing-{uuid4().hex}@example.com"
     refresh_sid, refresh_jti = await create_session()
     stale_refresh = create_refresh_token(
         data={
             "sub": str(verified.id),
             "email": verified.email,
-            "role": "agent",
             "sid": refresh_sid,
             "jti": refresh_jti,
             "cv": 0,
@@ -512,10 +510,9 @@ async def test_email_verification_and_expired_token_cleanup(
     from app.database import AsyncSessionLocal
     from app.main import app
     from app.models.account_token import AccountToken
-    from app.models.user import UserRole
 
-    admin, admin_headers = await _create_staff_user(role=UserRole.ADMIN, verified=True)
-    staff, staff_headers = await _create_staff_user(role=UserRole.MANAGER, verified=False)
+    admin, admin_headers = await _create_staff_user(role="admin", verified=True)
+    staff, staff_headers = await _create_staff_user(role="manager", verified=False)
     raw_verify = "V" * 43
     raw_old_expired = "E" * 43
     try:
@@ -577,7 +574,6 @@ async def test_controlled_local_tls_smtp_delivery_and_retries(
     from app.auth import account_delivery
     from app.database import AsyncSessionLocal
     from app.models.account_token import AccountToken
-    from app.models.user import UserRole
 
     cert_file, key_file = _generate_self_signed_cert(tmp_path)
     real_create_default_context = ssl.create_default_context
@@ -587,7 +583,7 @@ async def test_controlled_local_tls_smtp_delivery_and_retries(
         lambda *args, **kwargs: real_create_default_context(cafile=cert_file),
     )
 
-    user, _ = await _create_staff_user(role=UserRole.AGENT, verified=False)
+    user, _ = await _create_staff_user(role="agent", verified=False)
     raw_token_retry = "S" * 43
     raw_token_fail = "F" * 43
     try:

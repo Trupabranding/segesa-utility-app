@@ -7,6 +7,7 @@ import httpx
 
 
 def test_static_meter_routes_dispatch_to_their_handlers(monkeypatch):
+    from uuid import uuid4
     monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/disposable")
     monkeypatch.setenv("SECRET_KEY", "test-signing-key-for-meter-routes-only")
     main = importlib.import_module("app.main")
@@ -19,7 +20,8 @@ def test_static_meter_routes_dispatch_to_their_handlers(monkeypatch):
         return SimpleNamespace(scalars=lambda: SimpleNamespace(all=list))
 
     monkeypatch.setitem(main.app.dependency_overrides, database.get_db, lambda: SimpleNamespace(execute=AsyncMock(side_effect=execute)))
-    monkeypatch.setitem(main.app.dependency_overrides, dependencies.require_manager_or_admin, lambda: object())
+    monkeypatch.setitem(main.app.dependency_overrides, dependencies.get_current_user, lambda: SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(dependencies, "get_user_permissions", AsyncMock(return_value={"meters.assign", "meters.view"}))
 
     async def exercise():
         async with httpx.AsyncClient(app=main.app, base_url="http://testserver") as client:
@@ -41,8 +43,8 @@ def test_reading_pagination_counts_filtered_rows_before_applying_page(monkeypatc
     monkeypatch.setenv("SECRET_KEY", "test-signing-key-for-meter-routes-only")
     main = importlib.import_module("app.main")
     dependencies = importlib.import_module("app.auth.dependencies")
+    readings = importlib.import_module("app.api.v1.endpoints.readings")
     database = importlib.import_module("app.database")
-    user_role = importlib.import_module("app.models.user").UserRole
     executed = []
 
     async def execute(query):
@@ -50,7 +52,8 @@ def test_reading_pagination_counts_filtered_rows_before_applying_page(monkeypatc
         return SimpleNamespace(scalar_one=lambda: 5, scalars=lambda: SimpleNamespace(all=list))
 
     monkeypatch.setitem(main.app.dependency_overrides, database.get_db, lambda: SimpleNamespace(execute=execute))
-    monkeypatch.setitem(main.app.dependency_overrides, dependencies.get_current_user, lambda: SimpleNamespace(role=user_role.ADMIN))
+    monkeypatch.setitem(main.app.dependency_overrides, dependencies.get_current_user, lambda: SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(readings, "get_user_permissions", AsyncMock(return_value={"readings.review"}))
 
     async def exercise():
         async with httpx.AsyncClient(app=main.app, base_url="http://testserver") as client:

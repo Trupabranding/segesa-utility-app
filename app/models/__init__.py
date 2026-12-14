@@ -10,11 +10,16 @@ from .audit_log import AuditLog
 from .system_settings import SystemSettings
 from .account_token import AccountToken
 from .self_reading import SelfReading, SelfReadingLink
+from .rbac import Role, Permission, UserRoleAssignment, RolePermission
 
 __all__ = [
     "Base",
     "User",
-    "Agent", 
+    "Role",
+    "Permission",
+    "UserRoleAssignment",
+    "RolePermission",
+    "Agent",
     "Region",
     "Meter",
     "MeterReading",

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.auth.account_delivery import deliver_and_record, email_available
-from app.auth.dependencies import require_admin, get_current_user
+from app.auth.dependencies import get_current_user, get_user_permissions, require_permission
 from app.auth.jwt import get_password_hash
 from app.auth.local_store import LocalStore
 from app.auth.sessions import redis
@@ -21,8 +21,9 @@ from app.database import get_db, AsyncSessionLocal
 from app.models.account_token import AccountToken
 from app.models.agent import Agent, AgentStatus
 from app.models.audit_log import AuditLog
+from app.models.rbac import Role, UserRoleAssignment
 from app.models.system_settings import SystemSettings
-from app.models.user import User, UserRole, UserStatus
+from app.models.user import User, UserStatus
 from app.schemas.system_settings import SecurityPolicy
 
 router = APIRouter()
@@ -174,7 +175,7 @@ async def recovery_request(payload: RecoveryRequest, request: Request, response:
 
 @router.post("/invitations", status_code=202)
 async def invite(payload: InvitationRequest, request: Request, response: Response,
-                 background: BackgroundTasks, admin: User = Depends(require_admin),
+                 background: BackgroundTasks, admin: User = Depends(require_permission("users.invite")),
                  db: AsyncSession = Depends(get_db)):
     no_store(response)
     await require_feature(db, "staff_invitations")
@@ -223,9 +224,15 @@ async def consume(payload, request, response, db, purpose):
         if users or token.role not in ("manager", "agent") or not token.name:
             raise invalid()
         issuer = await db.get(User, token.issued_by)
-        if issuer is None or issuer.role != UserRole.ADMIN or issuer.status != UserStatus.ACTIVE:
+        if issuer is None or issuer.status != UserStatus.ACTIVE:
             raise invalid()
-        user = User(email=token.email, name=token.name, role=UserRole(token.role),
+        issuer_perms = await get_user_permissions(issuer.id, db)
+        if "users.invite" not in issuer_perms:
+            raise invalid()
+        role_row = (await db.execute(select(Role).where(Role.name == token.role))).scalar_one_or_none()
+        if role_row is None:
+            raise invalid()
+        user = User(email=token.email, name=token.name,
                     status=UserStatus.ACTIVE, email_verified_at=timestamp, credential_version=0)
         db.add(user)
     user.password_hash = await run_in_threadpool(get_password_hash, payload.new_password.get_secret_value())
@@ -233,8 +240,10 @@ async def consume(payload, request, response, db, purpose):
     token.consumed_at = timestamp
     try:
         await db.flush()
-        if purpose == "invitation" and user.role == UserRole.AGENT:
-            db.add(Agent(user_id=user.id, status=AgentStatus.OFFLINE))
+        if purpose == "invitation":
+            db.add(UserRoleAssignment(user_id=user.id, role_id=role_row.id))
+            if token.role == "agent":
+                db.add(Agent(user_id=user.id, status=AgentStatus.OFFLINE))
         db.add(AuditLog(user_id=user.id, entity_type="user", entity_id=user.id,
                         action="password_reset" if purpose == "recovery" else "invitation_accept"))
         await db.commit()
@@ -334,7 +343,7 @@ async def verification_confirm(payload: AccountTokenInput, request: Request,
 
 @router.post("/invitations/resend", status_code=202)
 async def resend_invitation(payload: RecoveryRequest, request: Request, response: Response,
-                            background: BackgroundTasks, admin: User = Depends(require_admin),
+                            background: BackgroundTasks, admin: User = Depends(require_permission("users.invite")),
                             db: AsyncSession = Depends(get_db)):
     no_store(response)
     await require_feature(db, "staff_invitations")
@@ -360,7 +369,7 @@ async def resend_invitation(payload: RecoveryRequest, request: Request, response
 
 @router.post("/invitations/revoke")
 async def revoke_invitation(payload: RecoveryRequest, request: Request, response: Response,
-                            admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+                            admin: User = Depends(require_permission("users.invite")), db: AsyncSession = Depends(get_db)):
     no_store(response)
     email = str(payload.email).lower()
     await throttle(request, "invitation-revoke", str(admin.id))
@@ -387,7 +396,7 @@ async def cleanup_tokens(
     request: Request,
     response: Response,
     retention_days: int = Query(default=7, ge=0, le=365),
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_permission("users.invite")),
     db: AsyncSession = Depends(get_db),
 ):
     no_store(response)

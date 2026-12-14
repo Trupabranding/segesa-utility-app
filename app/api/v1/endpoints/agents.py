@@ -5,7 +5,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional
 import uuid
 from app.database import get_db
-from app.auth.dependencies import get_current_user, require_manager_or_admin, get_current_agent
+from app.auth.dependencies import get_current_user, require_permission, get_current_agent
 from app.models.agent import Agent, AgentStatus
 from app.models.user import User
 from app.models.meter_assignment import MeterAssignment, AssignmentStatus
@@ -22,7 +22,7 @@ async def get_agents(
     pagination: PaginationParams = Depends(),
     status: Optional[AgentStatus] = Query(None, description="Filter by status"),
     location_id: Optional[str] = Query(None, description="Filter by location ID"),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of agents with optional filtering."""
@@ -85,7 +85,7 @@ async def get_agents(
 @router.post("/", response_model=ResponseModel[AgentResponse])
 async def create_agent(
     agent_data: AgentCreate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new agent."""
@@ -136,7 +136,7 @@ async def create_agent(
 
 @router.get("/available", response_model=ResponseModel[list[AgentListResponse]])
 async def get_available_agents(
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get list of available agents for assignment."""
@@ -178,7 +178,7 @@ async def get_available_agents(
 @router.get("/{agent_id}", response_model=ResponseModel[AgentResponse])
 async def get_agent(
     agent_id: uuid.UUID,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific agent by ID."""
@@ -221,7 +221,7 @@ async def get_agent(
 async def update_agent(
     agent_id: uuid.UUID,
     agent_update: AgentUpdate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Update an agent."""
@@ -271,7 +271,7 @@ async def update_agent(
 @router.get("/{agent_id}/stats", response_model=ResponseModel[AgentStats])
 async def get_agent_stats(
     agent_id: uuid.UUID,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_permission("agents.manage")),
     db: AsyncSession = Depends(get_db)
 ):
     """Get agent performance statistics."""

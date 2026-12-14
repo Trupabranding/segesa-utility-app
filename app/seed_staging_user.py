@@ -9,7 +9,8 @@ from pydantic import EmailStr, TypeAdapter
 from app.config import settings
 from app.database import AsyncSessionLocal, engine
 from app.auth.jwt import get_password_hash, verify_password
-from app.models.user import User, UserRole, UserStatus
+from app.models.rbac import Role, UserRoleAssignment
+from app.models.user import User, UserStatus
 
 
 async def seed(email: str, password: str) -> None:
@@ -23,14 +24,18 @@ async def seed(email: str, password: str) -> None:
     async with AsyncSessionLocal() as db:
         existing = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
         if existing:
-            if (existing.role == UserRole.ADMIN and existing.status == UserStatus.ACTIVE
+            if ("admin" in existing.role_names and existing.status == UserStatus.ACTIVE
                     and verify_password(password, existing.password_hash)):
                 print("Staging administrator already exists; no changes made.")
                 return
             raise SystemExit("Account already exists with different credentials or access; no changes made.")
-        db.add(User(email=email, name="Staging Administrator",
+        admin_role = (await db.execute(select(Role).where(Role.name == "admin"))).scalar_one()
+        user = User(email=email, name="Staging Administrator",
                     password_hash=get_password_hash(password),
-                    role=UserRole.ADMIN, status=UserStatus.ACTIVE))
+                    status=UserStatus.ACTIVE)
+        db.add(user)
+        await db.flush()
+        db.add(UserRoleAssignment(user_id=user.id, role_id=admin_role.id))
         await db.commit()
         print("Staging administrator created.")
 

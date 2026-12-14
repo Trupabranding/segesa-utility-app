@@ -14,10 +14,14 @@ def load_staff_module(monkeypatch):
     return importlib.import_module("app.api.v1.endpoints.users")
 
 
-def test_manager_cannot_manage_staff_access(monkeypatch):
-    users = load_staff_module(monkeypatch)
+@pytest.mark.asyncio
+async def test_manager_cannot_manage_staff_access(monkeypatch):
+    load_staff_module(monkeypatch)
+    deps = importlib.import_module("app.auth.dependencies")
+    monkeypatch.setattr(deps, "get_user_permissions", AsyncMock(return_value={"users.view", "meters.view"}))
+    checker = deps.require_permission("users.manage")
     with pytest.raises(HTTPException) as rejected:
-        users.require_admin(SimpleNamespace(role=users.UserRole.MANAGER))
+        await checker(SimpleNamespace(id=uuid4()), AsyncMock())
     assert rejected.value.status_code == 403
 
 
@@ -43,7 +47,7 @@ async def test_restricted_access_changes_never_commit(
 ):
     users = load_staff_module(monkeypatch)
     user = SimpleNamespace(
-        id=uuid4(), role=users.UserRole(original_role), status=users.UserStatus.ACTIVE
+        id=uuid4(), role_names=[original_role], status=users.UserStatus.ACTIVE
     )
     db = SimpleNamespace(
         execute=AsyncMock(side_effect=[
@@ -54,9 +58,9 @@ async def test_restricted_access_changes_never_commit(
     )
     with pytest.raises(HTTPException) as rejected:
         await users.update_user(
-            str(user.id),
+            user.id,
             users.UserUpdate(**new_access),
-            SimpleNamespace(role=users.UserRole.ADMIN),
+            SimpleNamespace(id=uuid4(), role_names=["admin"]),
             db,
         )
     assert rejected.value.status_code == expected
