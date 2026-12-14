@@ -1,11 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from datetime import datetime
+from hashlib import sha256
+from redis.exceptions import RedisError
+from starlette.concurrency import run_in_threadpool
 from app.database import get_db
 from app.auth.jwt import verify_password, get_password_hash, create_access_token, create_refresh_token, verify_refresh_token
 from app.auth.dependencies import get_current_user, require_admin, get_access_claims
-from app.auth.sessions import create_session, rotate_session, revoke_session
+from app.auth.sessions import create_session, rotate_session, revoke_session, redis
 from app.config import settings
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.user import UserLogin, UserCreate, Token, UserResponse, RefreshRequest, TokenData
@@ -13,19 +16,45 @@ from app.schemas.common import ResponseModel
 
 router = APIRouter()
 
+# Atomic fixed-window attempt budgets. Fail closed if Redis is unavailable.
+LOGIN_LIMIT = """
+local attempts = redis.call('INCR', KEYS[1])
+if attempts == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return {attempts, redis.call('TTL', KEYS[1])}
+"""
+
+async def limit_login(request: Request, email: str) -> None:
+    peer = request.client.host if request.client else "unknown"
+    # Per-account protection remains effective behind a shared proxy.
+    for scope, value, maximum, window in (
+        ("peer", peer, 300, 60),
+        ("account", email.casefold(), 5, 900),
+    ):
+        digest = sha256(value.encode()).hexdigest()
+        try:
+            attempts, remaining = await redis.eval(LOGIN_LIMIT, 1, f"seg:auth:login:{scope}:{digest}", window)
+        except RedisError as exc:
+            raise HTTPException(status_code=503, detail="Session service unavailable") from exc
+        if attempts > maximum:
+            raise HTTPException(status_code=429, detail="Too many login attempts",
+                                headers={"Retry-After": str(max(1, remaining))})
+
+
 
 @router.post("/login", response_model=ResponseModel[Token])
 async def login(
     user_credentials: UserLogin,
     response: Response,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """Authenticate user and return access/refresh tokens."""
+    await limit_login(request, user_credentials.email)
     # Find user by email
-    result = await db.execute(select(User).where(User.email == user_credentials.email))
+    result = await db.execute(select(User).where(User.email == user_credentials.email).with_for_update())
     user = result.scalar_one_or_none()
     
-    if not user or not verify_password(user_credentials.password, user.password_hash):
+    if not user or not await run_in_threadpool(verify_password, user_credentials.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password"
@@ -45,7 +74,8 @@ async def login(
     token_data = {
         "sub": str(user.id),
         "email": user.email,
-        "role": user.role.value
+        "role": user.role.value,
+        "cv": user.credential_version
     }
     
     session_id, refresh_id = await create_session()
@@ -70,7 +100,9 @@ async def register(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    """Register a new user (admin only)."""
+    """Provision a staff account (admin only; no public signup)."""
+    if user_data.role == UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Administrator accounts require controlled provisioning")
     # Check if email already exists
     result = await db.execute(select(User).where(User.email == user_data.email))
     existing_user = result.scalar_one_or_none()
@@ -135,7 +167,7 @@ async def refresh_token(
     result = await db.execute(select(User).where(User.id == token_data.user_id))
     user = result.scalar_one_or_none()
     
-    if not user or user.status != UserStatus.ACTIVE:
+    if not user or user.status != UserStatus.ACTIVE or user.credential_version != token_data.credential_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive"
@@ -145,7 +177,8 @@ async def refresh_token(
     token_data_dict = {
         "sub": str(user.id),
         "email": user.email,
-        "role": user.role.value
+        "role": user.role.value,
+        "cv": user.credential_version
     }
     
     replacement = await rotate_session(token_data.session_id, token_data.refresh_id)
