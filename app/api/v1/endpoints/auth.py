@@ -99,7 +99,9 @@ async def register(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    """Register a new user (admin only)."""
+    """Provision a staff account (admin only; no public signup)."""
+    if user_data.role == UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Administrator accounts require controlled provisioning")
     # Check if email already exists
     result = await db.execute(select(User).where(User.email == user_data.email))
     existing_user = result.scalar_one_or_none()
