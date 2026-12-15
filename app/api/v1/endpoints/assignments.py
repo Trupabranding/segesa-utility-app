@@ -213,7 +213,11 @@ async def create_assignment(
     if await assigned_meters(db, meter_ids):
         raise HTTPException(status_code=409, detail="Meter is already assigned")
 
-    agent = await db.scalar(select(AgentProfile).where(AgentProfile.id == assignment_data.agent_id).with_for_update())
+    assignee_filter = (
+        AgentProfile.user_id == assignment_data.user_id if assignment_data.user_id is not None
+        else AgentProfile.id == assignment_data.agent_id
+    )
+    agent = await db.scalar(select(AgentProfile).where(assignee_filter).with_for_update())
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
     loads = await active_loads(db, [agent.id])
@@ -253,12 +257,14 @@ async def bulk_assign(
     pending = [meter_id for meter_id in dict.fromkeys(bulk_data.meter_ids) if meter_id not in existing]
 
     query = select(AgentProfile).order_by(AgentProfile.id).with_for_update()
-    if bulk_data.agent_id:
+    if bulk_data.user_id is not None:
+        query = query.where(AgentProfile.user_id == bulk_data.user_id)
+    elif bulk_data.agent_id:
         query = query.where(AgentProfile.id == bulk_data.agent_id)
     else:
         query = query.where(AgentProfile.status == AgentStatus.AVAILABLE)
     agents = (await db.scalars(query)).all()
-    if bulk_data.agent_id and not agents:
+    if (bulk_data.user_id or bulk_data.agent_id) and not agents:
         raise HTTPException(status_code=404, detail="Agent not found")
 
     loads = await active_loads(db, [agent.id for agent in agents])

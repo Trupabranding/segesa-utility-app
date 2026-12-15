@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Optional
 from datetime import datetime
 from uuid import UUID
@@ -11,7 +11,14 @@ class MeterAssignmentBase(BaseModel):
 
 class MeterAssignmentCreate(MeterAssignmentBase):
     meter_id: UUID
-    agent_id: UUID
+    user_id: Optional[UUID] = None
+    agent_id: Optional[UUID] = None
+
+    @model_validator(mode="after")
+    def validate_assignee(self):
+        if (self.user_id is None) == (self.agent_id is None):
+            raise ValueError("Exactly one of user_id or legacy agent_id is required")
+        return self
 
 
 class MeterAssignmentUpdate(BaseModel):
@@ -54,5 +61,13 @@ class MeterAssignmentListResponse(BaseModel):
 
 class BulkAssignmentRequest(BaseModel):
     meter_ids: list[UUID] = Field(..., min_items=1)
-    agent_id: Optional[UUID] = None  # If None, auto-assign
+    user_id: Optional[UUID] = None
+    agent_id: Optional[UUID] = None  # Legacy selector; neither selector means auto-assign
     estimated_time: Optional[int] = Field(None, ge=1)
+
+
+    @model_validator(mode="after")
+    def validate_assignee(self):
+        if self.user_id is not None and self.agent_id is not None:
+            raise ValueError("Use user_id or legacy agent_id, not both")
+        return self
