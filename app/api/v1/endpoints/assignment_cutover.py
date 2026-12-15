@@ -1,1 +1,128 @@
-IiIiQ2Fub25pY2FsIG9wZXJhdGlvbmFsIHJvdXRlcy4gTGVnYWN5IHJvdXRlcyByZW1haW4gZHVyaW5nIHRoZSBjbGllbnQgY3V0b3Zlci4iIiIKZnJvbSBkYXRldGltZSBpbXBvcnQgZGF0ZXRpbWUKZnJvbSB0eXBpbmcgaW1wb3J0IE9wdGlvbmFsCmZyb20gdXVpZCBpbXBvcnQgVVVJRAoKZnJvbSBmYXN0YXBpIGltcG9ydCBBUElSb3V0ZXIsIERlcGVuZHMsIEhUVFBFeGNlcHRpb24sIFF1ZXJ5CmZyb20gcHlkYW50aWMgaW1wb3J0IEJhc2VNb2RlbCwgRmllbGQsIGZpZWxkX3ZhbGlkYXRvcgpmcm9tIHNxbGFsY2hlbXkgaW1wb3J0IHNlbGVjdApmcm9tIHNxbGFsY2hlbXkuZXh0LmFzeW5jaW8gaW1wb3J0IEFzeW5jU2Vzc2lvbgpmcm9tIHNxbGFsY2hlbXkub3JtIGltcG9ydCBzZWxlY3RpbmxvYWQKCmZyb20gYXBwLmFwaS52MS5lbmRwb2ludHMgaW1wb3J0IGFnZW50cywgcmVwb3J0cwpmcm9tIGFwcC5hcGkudjEuZW5kcG9pbnRzLmFzc2lnbm1lbnRzIGltcG9ydCBhY3RpdmVfbG9hZHMKZnJvbSBhcHAuYXV0aC5kZXBlbmRlbmNpZXMgaW1wb3J0IHJlcXVpcmVfcGVybWlzc2lvbgpmcm9tIGFwcC5kYXRhYmFzZSBpbXBvcnQgZ2V0X2RiCmZyb20gYXBwLm1vZGVscy5hZ2VudF9wcm9maWxlIGltcG9ydCBBZ2VudFByb2ZpbGUsIEFnZW50U3RhdHVzCmZyb20gYXBwLm1vZGVscy51c2VyIGltcG9ydCBVc2VyCmZyb20gYXBwLnNjaGVtYXMuYWdlbnQgaW1wb3J0IEFnZW50TGlzdFJlc3BvbnNlLCBBZ2VudFJlc3BvbnNlLCBBZ2VudFN0YXRzLCBBZ2VudFVwZGF0ZQpmcm9tIGFwcC5zY2hlbWFzLmNvbW1vbiBpbXBvcnQgUGFnaW5hdGlvblJlc3BvbnNlLCBSZXNwb25zZU1vZGVsCgpyb3V0ZXIgPSBBUElSb3V0ZXIoKQoKCmNsYXNzIEVsaWdpYmxlVXNlcihCYXNlTW9kZWwpOgogICAgdXNlcl9pZDogVVVJRAogICAgbmFtZTogc3RyCiAgICBjdXJyZW50X2xvYWQ6IGludAogICAgbWF4X2xvYWQ6IGludAogICAgc3RhdHVzOiBBZ2VudFN0YXR1cwoKCkByb3V0ZXIuZ2V0KCIvYXNzaWdubWVudHMvZWxpZ2libGUtdXNlcnMiLCByZXNwb25zZV9tb2RlbD1SZXNwb25zZU1vZGVsW2xpc3RbRWxpZ2libGVVc2VyXV0pCmFzeW5jIGRlZiBlbGlnaWJsZV91c2VycygKICAgIGN1cnJlbnRfdXNlcjogVXNlciA9IERlcGVuZHMocmVxdWlyZV9wZXJtaXNzaW9uKCJhZ2VudHMubWFuYWdlIikpLAogICAgZGI6IEFzeW5jU2Vzc2lvbiA9IERlcGVuZHMoZ2V0X2RiKSwKKToKICAgIHByb2ZpbGVzID0gKGF3YWl0IGRiLnNjYWxhcnMoCiAgICAgICAgc2VsZWN0KEFnZW50UHJvZmlsZSkub3B0aW9ucyhzZWxlY3RpbmxvYWQoQWdlbnRQcm9maWxlLnVzZXIpKQogICAgICAgIC53aGVyZShBZ2VudFByb2ZpbGUuc3RhdHVzID09IEFnZW50U3RhdHVzLkFWQUlMQUJMRSkKICAgICAgICAub3JkZXJfYnkoQWdlbnRQcm9maWxlLnVzZXJfaWQpCiAgICApKS5hbGwoKQogICAgbG9hZHMgPSBhd2FpdCBhY3RpdmVfbG9hZHMoZGIsIFtwcm9maWxlLmlkIGZvciBwcm9maWxlIGluIHByb2ZpbGVzXSkKICAgIHJldHVybiBSZXNwb25zZU1vZGVsKGRhdGE9WwogICAgICAgIEVsaWdpYmxlVXNlcigKICAgICAgICAgICAgdXNlcl9pZD1wcm9maWxlLnVzZXJfaWQsIG5hbWU9cHJvZmlsZS51c2VyLm5hbWUsCiAgICAgICAgICAgIGN1cnJlbnRfbG9hZD1sb2Fkcy5nZXQocHJvZmlsZS5pZCwgMCksIG1heF9sb2FkPXByb2ZpbGUubWF4X2xvYWQsIHN0YXR1cz1wcm9maWxlLnN0YXR1cywKICAgICAgICApIGZvciBwcm9maWxlIGluIHByb2ZpbGVzCiAgICAgICAgaWYgcHJvZmlsZS51c2VyIGlzIG5vdCBOb25lIGFuZCBsb2Fkcy5nZXQocHJvZmlsZS5pZCwgMCkgPCAocHJvZmlsZS5tYXhfbG9hZCBvciAwKQogICAgXSkKCgpyb3V0ZXIuYWRkX2FwaV9yb3V0ZSgKICAgICIvYXNzaWdubWVudHMvd29ya2xvYWQiLCBhZ2VudHMuZ2V0X2FnZW50cywgbWV0aG9kcz1bIkdFVCJdLAogICAgcmVzcG9uc2VfbW9kZWw9UmVzcG9uc2VNb2RlbFtQYWdpbmF0aW9uUmVzcG9uc2VbQWdlbnRMaXN0UmVzcG9uc2VdXSwKKQoKCmFzeW5jIGRlZiBwcm9maWxlX2lkX2Zvcl91c2VyKHVzZXJfaWQ6IFVVSUQsIGRiOiBBc3luY1Nlc3Npb24pIC0+IFVVSUQ6CiAgICBwcm9maWxlX2lkID0gYXdhaXQgZGIuc2NhbGFyKHNlbGVjdChBZ2VudFByb2ZpbGUuaWQpLndoZXJlKEFnZW50UHJvZmlsZS51c2VyX2lkID09IHVzZXJfaWQpKQogICAgaWYgcHJvZmlsZV9pZCBpcyBOb25lOgogICAgICAgIHJhaXNlIEhUVFBFeGNlcHRpb24oNDA0LCAiQXNzaWdubWVudCBzZXR0aW5ncyBub3QgZm91bmQgZm9yIHRoaXMgdXNlciIpCiAgICByZXR1cm4gcHJvZmlsZV9pZAoKCkByb3V0ZXIuZ2V0KCIvdXNlcnMve3VzZXJfaWR9L2Fzc2lnbm1lbnQtc2V0dGluZ3MiLCByZXNwb25zZV9tb2RlbD1SZXNwb25zZU1vZGVsW0FnZW50UmVzcG9uc2VdKQphc3luYyBkZWYgZ2V0X2Fzc2lnbm1lbnRfc2V0dGluZ3MoCiAgICB1c2VyX2lkOiBVVUlELAogICAgY3VycmVudF91c2VyOiBVc2VyID0gRGVwZW5kcyhyZXF1aXJlX3Blcm1pc3Npb24oImFnZW50cy5tYW5hZ2UiKSksCiAgICBkYjogQXN5bmNTZXNzaW9uID0gRGVwZW5kcyhnZXRfZGIpLAopOgogICAgcmV0dXJuIGF3YWl0IGFnZW50cy5nZXRfYWdlbnQoYXdhaXQgcHJvZmlsZV9pZF9mb3JfdXNlcih1c2VyX2lkLCBkYiksIGN1cnJlbnRfdXNlciwgZGIpCgoKY2xhc3MgQXNzaWdubWVudFNldHRpbmdzVXBkYXRlKEJhc2VNb2RlbCk6CiAgICBsb2NhdGlvbl9pZDogT3B0aW9uYWxbc3RyXSA9IE5vbmUKICAgIG1heF9sb2FkOiBPcHRpb25hbFtpbnRdID0gRmllbGQoTm9uZSwgZ2U9MSwgbGU9NTApCiAgICBzdGF0dXM6IE9wdGlvbmFsW0FnZW50U3RhdHVzXSA9IE5vbmUKCiAgICBAZmllbGRfdmFsaWRhdG9yKCJtYXhfbG9hZCIsICJzdGF0dXMiKQogICAgQGNsYXNzbWV0aG9kCiAgICBkZWYgcmVqZWN0X2V4cGxpY2l0X251bGwoY2xzLCB2YWx1ZSk6CiAgICAgICAgaWYgdmFsdWUgaXMgTm9uZToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiT21pdCB0aGlzIGZpZWxkIHRvIGxlYXZlIGl0IHVuY2hhbmdlZCIpCiAgICAgICAgcmV0dXJuIHZhbHVlCgoKQHJvdXRlci5wdXQoIi91c2Vycy97dXNlcl9pZH0vYXNzaWdubWVudC1zZXR0aW5ncyIsIHJlc3BvbnNlX21vZGVsPVJlc3BvbnNlTW9kZWxbQWdlbnRSZXNwb25zZV0pCmFzeW5jIGRlZiB1cGRhdGVfYXNzaWdubWVudF9zZXR0aW5ncygKICAgIHVzZXJfaWQ6IFVVSUQsCiAgICBkYXRhOiBBc3NpZ25tZW50U2V0dGluZ3NVcGRhdGUsCiAgICBjdXJyZW50X3VzZXI6IFVzZXIgPSBEZXBlbmRzKHJlcXVpcmVfcGVybWlzc2lvbigiYWdlbnRzLm1hbmFnZSIpKSwKICAgIGRiOiBBc3luY1Nlc3Npb24gPSBEZXBlbmRzKGdldF9kYiksCik6CiAgICByZXR1cm4gYXdhaXQgYWdlbnRzLnVwZGF0ZV9hZ2VudCgKICAgICAgICBhd2FpdCBwcm9maWxlX2lkX2Zvcl91c2VyKHVzZXJfaWQsIGRiKSwKICAgICAgICBBZ2VudFVwZGF0ZSgqKmRhdGEubW9kZWxfZHVtcChleGNsdWRlX3Vuc2V0PVRydWUpKSwgY3VycmVudF91c2VyLCBkYiwKICAgICkKCgpyb3V0ZXIuYWRkX2FwaV9yb3V0ZSgKICAgICIvdXNlcnMvbWUvYXNzaWdubWVudC1zdGF0dXMiLCBhZ2VudHMudXBkYXRlX215X3N0YXR1cywgbWV0aG9kcz1bIlBVVCJdLCByZXNwb25zZV9tb2RlbD1SZXNwb25zZU1vZGVsLAopCnJvdXRlci5hZGRfYXBpX3JvdXRlKAogICAgIi91c2Vycy9tZS9maWVsZC1sb2NhdGlvbiIsIGFnZW50cy51cGRhdGVfbXlfbG9jYXRpb24sIG1ldGhvZHM9WyJQVVQiXSwgcmVzcG9uc2VfbW9kZWw9UmVzcG9uc2VNb2RlbCwKKQoKCkByb3V0ZXIuZ2V0KCIvcmVwb3J0cy9maWVsZC1wZXJmb3JtYW5jZSIsIHJlc3BvbnNlX21vZGVsPVJlc3BvbnNlTW9kZWxbZGljdF0pCmFzeW5jIGRlZiBmaWVsZF9wZXJmb3JtYW5jZSgKICAgIHN0YXJ0X2RhdGU6IE9wdGlvbmFsW2RhdGV0aW1lXSA9IFF1ZXJ5KE5vbmUpLAogICAgZW5kX2RhdGU6IE9wdGlvbmFsW2RhdGV0aW1lXSA9IFF1ZXJ5KE5vbmUpLAogICAgY3VycmVudF91c2VyOiBVc2VyID0gRGVwZW5kcyhyZXF1aXJlX3Blcm1pc3Npb24oInJlcG9ydHMudmlldyIpKSwKICAgIGRiOiBBc3luY1Nlc3Npb24gPSBEZXBlbmRzKGdldF9kYiksCik6CiAgICBsZWdhY3kgPSBhd2FpdCByZXBvcnRzLmdldF9hZ2VudF9wZXJmb3JtYW5jZV9yZXBvcnQoc3RhcnRfZGF0ZSwgZW5kX2RhdGUsIGN1cnJlbnRfdXNlciwgZGIpCiAgICByZXR1cm4gUmVzcG9uc2VNb2RlbChkYXRhPXsiZmllbGRfcGVyZm9ybWFuY2UiOiBbCiAgICAgICAge2tleTogdmFsdWUgZm9yIGtleSwgdmFsdWUgaW4gcm93Lml0ZW1zKCkgaWYga2V5ICE9ICJhZ2VudF9pZCJ9CiAgICAgICAgZm9yIHJvdyBpbiBsZWdhY3kuZGF0YVsiYWdlbnRfcGVyZm9ybWFuY2UiXQogICAgXX0pCgoKQHJvdXRlci5nZXQoIi9yZXBvcnRzL2ZpZWxkLXBlcmZvcm1hbmNlL3t1c2VyX2lkfSIsIHJlc3BvbnNlX21vZGVsPVJlc3BvbnNlTW9kZWxbQWdlbnRTdGF0c10pCmFzeW5jIGRlZiB1c2VyX2ZpZWxkX3BlcmZvcm1hbmNlKAogICAgdXNlcl9pZDogVVVJRCwKICAgIGN1cnJlbnRfdXNlcjogVXNlciA9IERlcGVuZHMocmVxdWlyZV9wZXJtaXNzaW9uKCJhZ2VudHMubWFuYWdlIikpLAogICAgZGI6IEFzeW5jU2Vzc2lvbiA9IERlcGVuZHMoZ2V0X2RiKSwKKToKICAgIHJldHVybiBhd2FpdCBhZ2VudHMuZ2V0X2FnZW50X3N0YXRzKGF3YWl0IHByb2ZpbGVfaWRfZm9yX3VzZXIodXNlcl9pZCwgZGIpLCBjdXJyZW50X3VzZXIsIGRiKQo=
+"""Canonical operational routes. Legacy routes remain during the client cutover."""
+from datetime import datetime
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.v1.endpoints import agents, reports
+from app.api.v1.endpoints.assignments import active_loads
+from app.auth.dependencies import require_permission
+from app.database import get_db
+from app.models.agent_profile import AgentProfile, AgentStatus
+from app.models.user import User
+from app.schemas.agent import AgentListResponse, AgentResponse, AgentStats, AgentUpdate
+from app.schemas.common import PaginationResponse, ResponseModel
+
+router = APIRouter()
+
+
+class EligibleUser(BaseModel):
+    user_id: UUID
+    name: str
+    current_load: int
+    max_load: int
+    status: AgentStatus
+
+
+@router.get("/assignments/eligible-users", response_model=ResponseModel[list[EligibleUser]])
+async def eligible_users(
+    current_user: User = Depends(require_permission("agents.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    profiles = (await db.scalars(
+        select(AgentProfile).options(selectinload(AgentProfile.user))
+        .where(AgentProfile.status == AgentStatus.AVAILABLE)
+        .order_by(AgentProfile.user_id)
+    )).all()
+    loads = await active_loads(db, [profile.id for profile in profiles])
+    return ResponseModel(data=[
+        EligibleUser(
+            user_id=profile.user_id, name=profile.user.name,
+            current_load=loads.get(profile.id, 0), max_load=profile.max_load, status=profile.status,
+        ) for profile in profiles
+        if profile.user is not None and loads.get(profile.id, 0) < (profile.max_load or 0)
+    ])
+
+
+router.add_api_route(
+    "/assignments/workload", agents.get_agents, methods=["GET"],
+    response_model=ResponseModel[PaginationResponse[AgentListResponse]],
+)
+
+
+async def profile_id_for_user(user_id: UUID, db: AsyncSession) -> UUID:
+    profile_id = await db.scalar(select(AgentProfile.id).where(AgentProfile.user_id == user_id))
+    if profile_id is None:
+        raise HTTPException(404, "Assignment settings not found for this user")
+    return profile_id
+
+
+@router.get("/users/{user_id}/assignment-settings", response_model=ResponseModel[AgentResponse])
+async def get_assignment_settings(
+    user_id: UUID,
+    current_user: User = Depends(require_permission("agents.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await agents.get_agent(await profile_id_for_user(user_id, db), current_user, db)
+
+
+class AssignmentSettingsUpdate(BaseModel):
+    location_id: Optional[str] = None
+    max_load: Optional[int] = Field(None, ge=1, le=50)
+    status: Optional[AgentStatus] = None
+
+    @field_validator("max_load", "status")
+    @classmethod
+    def reject_explicit_null(cls, value):
+        if value is None:
+            raise ValueError("Omit this field to leave it unchanged")
+        return value
+
+
+@router.put("/users/{user_id}/assignment-settings", response_model=ResponseModel[AgentResponse])
+async def update_assignment_settings(
+    user_id: UUID,
+    data: AssignmentSettingsUpdate,
+    current_user: User = Depends(require_permission("agents.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await agents.update_agent(
+        await profile_id_for_user(user_id, db),
+        AgentUpdate(**data.model_dump(exclude_unset=True)), current_user, db,
+    )
+
+
+router.add_api_route(
+    "/users/me/assignment-status", agents.update_my_status, methods=["PUT"], response_model=ResponseModel,
+)
+router.add_api_route(
+    "/users/me/field-location", agents.update_my_location, methods=["PUT"], response_model=ResponseModel,
+)
+
+
+@router.get("/reports/field-performance", response_model=ResponseModel[dict])
+async def field_performance(
+    start_date: Optional[datetime] = Query(None),
+    end_date: Optional[datetime] = Query(None),
+    current_user: User = Depends(require_permission("reports.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    legacy = await reports.get_agent_performance_report(start_date, end_date, current_user, db)
+    return ResponseModel(data={"field_performance": [
+        {key: value for key, value in row.items() if key != "agent_id"}
+        for row in legacy.data["agent_performance"]
+    ]})
+
+
+@router.get("/reports/field-performance/{user_id}", response_model=ResponseModel[AgentStats])
+async def user_field_performance(
+    user_id: UUID,
+    current_user: User = Depends(require_permission("agents.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await agents.get_agent_stats(await profile_id_for_user(user_id, db), current_user, db)
