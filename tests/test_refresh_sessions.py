@@ -52,7 +52,7 @@ def test_refresh_credential_is_only_in_request_body(monkeypatch):
     assert not operation.get("parameters")
 
 
-@pytest.mark.parametrize("invalid_claim", ["iss", "aud", "sub", "sid", "jti", "iat", "nbf", "exp", "role"])
+@pytest.mark.parametrize("invalid_claim", ["iss", "aud", "sub", "sid", "jti", "iat", "nbf", "exp", "cv"])
 def test_refresh_rejects_invalid_claims(monkeypatch, invalid_claim):
     from uuid import uuid4
 
@@ -61,7 +61,7 @@ def test_refresh_rejects_invalid_claims(monkeypatch, invalid_claim):
     tokens = importlib.import_module("app.auth.jwt")
     data = {
         "sub": str(uuid4()), "sid": uuid4().hex, "jti": uuid4().hex,
-        "email": "inspector@example.test", "role": "agent",
+        "email": "inspector@example.test", "cv": 0,
     }
     refresh = tokens.create_refresh_token(data)
     assert tokens.verify_refresh_token(refresh).refresh_id == data["jti"]
