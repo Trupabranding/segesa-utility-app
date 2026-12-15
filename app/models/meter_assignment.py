@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Enum, Integer, Text, ForeignKey
+from sqlalchemy import Column, String, DateTime, Enum, Integer, Text, ForeignKey, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
@@ -19,6 +19,10 @@ class MeterAssignment(Base):
     __tablename__ = "meter_assignments"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    reference_code = Column(
+        String(32), nullable=False, unique=True,
+        server_default=text("('ASG-' || CAST(nextval('meter_assignment_reference_seq') AS text))"),
+    )
     meter_id = Column(UUID(as_uuid=True), ForeignKey("meters.id"), nullable=False)
     agent_profile_id = Column(UUID(as_uuid=True), ForeignKey("agent_profiles.id"), nullable=False)
     status = Column(Enum(AssignmentStatus), nullable=False, default=AssignmentStatus.PENDING)
