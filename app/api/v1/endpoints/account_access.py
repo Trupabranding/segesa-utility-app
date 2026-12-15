@@ -43,6 +43,13 @@ class InvitationRequest(RecoveryRequest):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
     role: str = Field(min_length=2, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
 
+    @field_validator("role")
+    @classmethod
+    def reject_administrator_role(cls, role):
+        if role == "admin":
+            raise ValueError("The administrator role cannot be assigned by invitation")
+        return role
+
 
 class AccountTokenInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
