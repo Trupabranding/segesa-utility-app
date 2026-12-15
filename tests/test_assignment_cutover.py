@@ -50,3 +50,25 @@ def test_canonical_and_legacy_routes_are_registered():
         ("GET", "/assignments/agent/{agent_id}"),
         ("GET", "/reports/agent-performance"),
     } <= routes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["start", "end", "both"])
+async def test_performance_date_filter_builds_sql(mode):
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock, Mock
+
+    from app.api.v1.endpoints.reports import get_agent_performance_report
+
+    db = AsyncMock()
+    db.execute.return_value = Mock()
+    db.execute.return_value.all.return_value = []
+    date = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    result = await get_agent_performance_report(
+        start_date=date if mode in {"start", "both"} else None,
+        end_date=date if mode in {"end", "both"} else None,
+        current_user=None, db=db,
+    )
+    assert result.data == {"agent_performance": []}
+    query = db.execute.await_args.args[0]
+    assert query.whereclause is not None
