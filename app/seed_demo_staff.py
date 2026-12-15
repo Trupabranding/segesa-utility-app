@@ -38,6 +38,12 @@ def validate_password(password: str) -> None:
         raise SystemExit("Use between 12 characters and 72 UTF-8 bytes, without null characters.")
 
 
+def demo_password(environ) -> str:
+    password = environ.get("DEMO_STAFF_PASSWORD") or getpass("One password for new demo staff: ")
+    validate_password(password)
+    return password
+
+
 async def seed() -> None:
     ensure_safe(settings, os.environ)
     async with AsyncSessionLocal() as db:
@@ -55,13 +61,12 @@ async def seed() -> None:
                 if key == "agent" and not await db.scalar(select(AgentProfile.id).where(AgentProfile.user_id == user.id)):
                     raise SystemExit(f"Missing Inspector profile for {email}; no accounts changed.")
                 existing[key] = user
+        missing = [(key, name, email) for key, name, email in DEMO_STAFF if key not in existing]
         pending = []
-        for key, name, email in DEMO_STAFF:
-            if key in existing:
-                continue
-            password = os.environ.get(f"DEMO_{key.upper()}_PASSWORD") or getpass(f"New password for {email}: ")
-            validate_password(password)
-            pending.append((key, name, email, get_password_hash(password)))
+        if missing:
+            password = demo_password(os.environ)
+            pending = [(key, name, email, get_password_hash(password)) for key, name, email in missing]
+            del password
         for key, name, email, password_hash in pending:
             user = User(name=name, email=email, password_hash=password_hash, status=UserStatus.ACTIVE)
             db.add(user)

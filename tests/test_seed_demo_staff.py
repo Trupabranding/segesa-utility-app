@@ -33,3 +33,13 @@ def test_fixture_roles_and_password_limits(monkeypatch):
     for invalid in ("short", "a" * 73, "a" * 12 + chr(0)):
         with pytest.raises(SystemExit):
             seed.validate_password(invalid)
+
+
+def test_shared_password_comes_from_one_hidden_prompt_or_secret(monkeypatch):
+    seed = module(monkeypatch)
+    prompts = []
+    monkeypatch.setattr(seed, "getpass", lambda label: prompts.append(label) or "fixture-passphrase")
+    assert seed.demo_password({}) == "fixture-passphrase"
+    assert len(prompts) == 1
+    assert seed.demo_password({"DEMO_STAFF_PASSWORD": "another-fixture-secret"}) == "another-fixture-secret"
+    assert len(prompts) == 1

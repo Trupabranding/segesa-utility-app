@@ -6,7 +6,7 @@ Use a disposable local or isolated staging database with the existing migrations
 CONFIRM_STAGING_SEED=yes CONFIRM_DEMO_DB=your_staging_database python -m app.seed_demo_staff
 ```
 
-The command also requires `APP_ENV=local` or `APP_ENV=staging`, and the staging JWT issuer and audience configured in the existing staging environment example. It prompts separately for new passwords without echoing or storing plaintext. For automation, securely inject `DEMO_ADMIN_PASSWORD`, `DEMO_MANAGER_PASSWORD` and `DEMO_AGENT_PASSWORD`. Do not place passwords in shell history or source control.
+The command also requires `APP_ENV=local` or `APP_ENV=staging`, and the staging JWT issuer and audience configured in the existing staging environment example. It prompts once, without echoing, for a shared password for any new demo accounts. Use a staging-only password of at least 12 characters. For automation, securely inject `DEMO_STAFF_PASSWORD`. The command never resets existing accounts. Do not place passwords in shell history or source control.
 
 | Default role | Synthetic sign-in |
 |---|---|
