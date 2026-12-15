@@ -19,6 +19,7 @@ class RoleCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
     display_name: str = Field(..., min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=255)
+    permissions: list[str] = Field(default_factory=list, max_length=100)
 
 
 class RolePermissionsUpdate(BaseModel):
@@ -54,6 +55,15 @@ async def create_role(
     existing = (await db.execute(select(Role).where(Role.name == payload.name))).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(409, "Role already exists")
+    requested = set(payload.permissions)
+    permissions = []
+    if requested:
+        caller_grants = await get_user_permissions(admin.id, db)
+        if "permissions.manage" not in caller_grants or not requested.issubset(caller_grants):
+            raise HTTPException(403, "Cannot grant permissions you do not hold")
+        permissions = (await db.scalars(select(Permission).where(Permission.code.in_(requested)))).all()
+        if {permission.code for permission in permissions} != requested:
+            raise HTTPException(400, "Unknown permission")
     role = Role(
         name=payload.name,
         display_name=payload.display_name.strip(),
@@ -62,13 +72,15 @@ async def create_role(
     )
     db.add(role)
     await db.flush()
+    for permission in permissions:
+        db.add(RolePermission(role_id=role.id, permission_id=permission.id))
     db.add(
         AuditLog(
             user_id=admin.id,
             entity_type="role",
             entity_id=role.id,
             action="create",
-            new_data={"name": role.name},
+            new_data={"name": role.name, "permissions": sorted(requested)},
         )
     )
     await db.commit()

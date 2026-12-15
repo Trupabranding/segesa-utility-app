@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from secrets import token_urlsafe
-from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator, StringConstraints
@@ -42,7 +41,7 @@ class RecoveryRequest(BaseModel):
 
 class InvitationRequest(RecoveryRequest):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
-    role: Literal["manager", "agent"]
+    role: str = Field(min_length=2, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
 
 
 class AccountTokenInput(BaseModel):
@@ -173,6 +172,35 @@ async def recovery_request(payload: RecoveryRequest, request: Request, response:
     return GENERIC
 
 
+def invitation_grants(issuer: User, permissions: set[str]) -> set[str]:
+    return permissions | ({"readings.submit"} if "admin" in issuer.role_names else set())
+
+
+def can_invite_role(role: Role, grants: set[str]) -> bool:
+    return role.name != "admin" and {permission.code for permission in role.permissions}.issubset(grants)
+
+
+async def validate_invitation_role(db, issuer, name):
+    role = await db.scalar(select(Role).where(Role.name == name).with_for_update())
+    if role is None:
+        raise HTTPException(404, "Role not found")
+    grants = invitation_grants(issuer, await get_user_permissions(issuer.id, db))
+    if not can_invite_role(role, grants):
+        raise HTTPException(403, "This role cannot be assigned by invitation")
+    return role
+
+
+@router.get("/invitations/roles")
+async def list_invitation_roles(response: Response, issuer: User = Depends(require_permission("users.invite")),
+                                db: AsyncSession = Depends(get_db)):
+    no_store(response)
+    await require_feature(db, "staff_invitations")
+    grants = invitation_grants(issuer, await get_user_permissions(issuer.id, db))
+    roles = (await db.scalars(select(Role).order_by(Role.display_name, Role.name))).all()
+    return {"items": [{"name": role.name, "display_name": role.display_name}
+                      for role in roles if can_invite_role(role, grants)]}
+
+
 @router.post("/invitations", status_code=202)
 async def invite(payload: InvitationRequest, request: Request, response: Response,
                  background: BackgroundTasks, admin: User = Depends(require_permission("users.invite")),
@@ -184,6 +212,7 @@ async def invite(payload: InvitationRequest, request: Request, response: Respons
     await lock_email(db, email)
     if await matching_users(db, email):
         raise HTTPException(409, "Account already exists")
+    await validate_invitation_role(db, admin, payload.role)
     settings = await policy(db)
     token = await issue(db, email, "invitation", timedelta(hours=settings.invitation_expiry_hours),
                         name=payload.name.strip(), role=payload.role, issued_by=admin.id)
@@ -221,7 +250,7 @@ async def consume(payload, request, response, db, purpose):
                 or user.email_verified_at is None or user.credential_version != token.credential_version):
             raise invalid()
     else:
-        if users or token.role not in ("manager", "agent") or not token.name:
+        if users or not token.role or not token.name:
             raise invalid()
         issuer = await db.get(User, token.issued_by)
         if issuer is None or issuer.status != UserStatus.ACTIVE:
@@ -229,8 +258,8 @@ async def consume(payload, request, response, db, purpose):
         issuer_perms = await get_user_permissions(issuer.id, db)
         if "users.invite" not in issuer_perms:
             raise invalid()
-        role_row = (await db.execute(select(Role).where(Role.name == token.role))).scalar_one_or_none()
-        if role_row is None:
+        role_row = await db.scalar(select(Role).where(Role.name == token.role).with_for_update())
+        if role_row is None or not can_invite_role(role_row, invitation_grants(issuer, issuer_perms)):
             raise invalid()
         user = User(email=token.email, name=token.name,
                     status=UserStatus.ACTIVE, email_verified_at=timestamp, credential_version=0)
@@ -242,7 +271,7 @@ async def consume(payload, request, response, db, purpose):
         await db.flush()
         if purpose == "invitation":
             db.add(UserRoleAssignment(user_id=user.id, role_id=role_row.id))
-            if token.role == "agent":
+            if token.role == "agent" or any(p.code == "readings.submit" for p in role_row.permissions):
                 db.add(AgentProfile(user_id=user.id, status=AgentStatus.OFFLINE))
         db.add(AuditLog(user_id=user.id, entity_type="user", entity_id=user.id,
                         action="password_reset" if purpose == "recovery" else "invitation_accept"))
@@ -356,8 +385,9 @@ async def resend_invitation(payload: RecoveryRequest, request: Request, response
         AccountToken.email == email, AccountToken.purpose == "invitation",
         AccountToken.consumed_at.is_(None), AccountToken.expires_at > now()
     ).order_by(AccountToken.created_at.desc()).limit(1).with_for_update())).scalar_one_or_none()
-    if previous is None or previous.role not in ("manager", "agent"):
+    if previous is None or not previous.role:
         raise HTTPException(404, "Pending invitation not found")
+    await validate_invitation_role(db, admin, previous.role)
     settings = await policy(db)
     token = await issue(db, email, "invitation", timedelta(hours=settings.invitation_expiry_hours),
                         name=previous.name, role=previous.role, issued_by=admin.id)
