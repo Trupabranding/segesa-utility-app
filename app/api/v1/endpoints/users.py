@@ -8,6 +8,7 @@ from app.database import get_db
 from app.auth.dependencies import get_current_user, get_user_permissions, require_permission
 from app.auth.jwt import get_password_hash, verify_password
 from app.models.agent_profile import AgentProfile
+from app.models.audit_log import AuditLog
 from app.models.rbac import Role, UserRoleAssignment
 from app.models.user import User, UserStatus
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserListResponse, PasswordChange
@@ -207,6 +208,54 @@ async def update_user(
         ),
         message="User updated successfully"
     )
+
+
+@router.put("/{user_id}/roles/{role_id}", response_model=ResponseModel)
+async def add_user_role(
+    user_id: UUID,
+    role_id: UUID,
+    current_user: User = Depends(require_permission("users.view", "users.manage", "roles.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Add one authorized role without replacing the user's other roles."""
+    if current_user.id == user_id:
+        raise HTTPException(403, "Cannot change your own roles")
+    user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is None:
+        raise HTTPException(404, "User not found")
+    role = await db.scalar(select(Role).where(Role.id == role_id).with_for_update())
+    if role is None:
+        raise HTTPException(404, "Role not found")
+
+    old_names = sorted(user.role_names)
+    if role.name == "admin" or "admin" in old_names:
+        raise HTTPException(403, "Administrator roles are protected")
+    if role.name in old_names:
+        return ResponseModel(message="Role already assigned")
+
+    grants = {permission.code for permission in role.permissions}
+    caller_permissions = await get_user_permissions(current_user.id, db)
+    # Default administrators provision inspectors but do not submit readings themselves.
+    grantable = caller_permissions | ({"readings.submit"} if "admin" in current_user.role_names else set())
+    if not grants.issubset(grantable):
+        raise HTTPException(403, "Cannot assign permissions you do not hold")
+    if role.name == "agent" or "readings.submit" in grants:
+        profile_id = await db.scalar(select(AgentProfile.id).where(AgentProfile.user_id == user_id))
+        if profile_id is None:
+            raise HTTPException(409, "Create a field profile before assigning a reading role")
+
+    db.add(UserRoleAssignment(user_id=user_id, role_id=role_id))
+    user.credential_version += 1
+    db.add(AuditLog(
+        user_id=current_user.id,
+        entity_type="user",
+        entity_id=user_id,
+        action="add_role",
+        old_data={"roles": old_names},
+        new_data={"roles": sorted([*old_names, role.name])},
+    ))
+    await db.commit()
+    return ResponseModel(message="Role assigned")
 
 
 @router.delete("/{user_id}", response_model=ResponseModel)
