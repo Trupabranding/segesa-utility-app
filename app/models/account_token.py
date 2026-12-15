@@ -10,7 +10,7 @@ class AccountToken(Base):
     purpose = Column(String(16), nullable=False)
     email = Column(String(255), nullable=False)
     name = Column(String(255))
-    role = Column(String(16))
+    role = Column(String(64))
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     issued_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     credential_version = Column(Integer)
