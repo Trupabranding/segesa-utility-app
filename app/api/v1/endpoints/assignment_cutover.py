@@ -113,9 +113,16 @@ async def field_performance(
     db: AsyncSession = Depends(get_db),
 ):
     legacy = await reports.get_agent_performance_report(start_date, end_date, current_user, db)
+    rows = legacy.data["agent_performance"]
+    user_ids = [UUID(row["user_id"]) for row in rows]
+    names = {
+        str(user_id): name for user_id, name in
+        (await db.execute(select(User.id, User.name).where(User.id.in_(user_ids)))).all()
+    } if user_ids else {}
     return ResponseModel(data={"field_performance": [
-        {key: value for key, value in row.items() if key != "agent_id"}
-        for row in legacy.data["agent_performance"]
+        {**{key: value for key, value in row.items() if key != "agent_id"},
+         "name": names.get(row["user_id"])}
+        for row in rows
     ]})
 
 
