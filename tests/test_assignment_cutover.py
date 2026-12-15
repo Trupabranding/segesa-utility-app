@@ -1,15 +1,21 @@
+import importlib
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from app.api.v1.api import api_router
-from app.schemas.meter_assignment import BulkAssignmentRequest, MeterAssignmentCreate
+@pytest.fixture
+def api_environment(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/disposable")
+    monkeypatch.setenv("SECRET_KEY", "test-signing-key-for-assignment-cutover")
+
 
 
 @pytest.mark.parametrize("selector", ["user_id", "agent_id"])
 @pytest.mark.parametrize("bulk", [False, True])
-def test_assignment_write_accepts_one_selector(selector, bulk):
+def test_assignment_write_accepts_one_selector(selector, bulk, api_environment):
+    from app.schemas.meter_assignment import BulkAssignmentRequest, MeterAssignmentCreate
+
     assignee = uuid4()
     payload = {selector: assignee}
     if bulk:
@@ -19,7 +25,9 @@ def test_assignment_write_accepts_one_selector(selector, bulk):
     assert getattr(result, selector) == assignee
 
 
-def test_assignment_selectors_are_unambiguous():
+def test_assignment_selectors_are_unambiguous(api_environment):
+    from app.schemas.meter_assignment import BulkAssignmentRequest, MeterAssignmentCreate
+
     ids = {"user_id": uuid4(), "agent_id": uuid4()}
     with pytest.raises(ValidationError):
         MeterAssignmentCreate(meter_id=uuid4(), **ids)
@@ -31,7 +39,8 @@ def test_assignment_selectors_are_unambiguous():
     assert auto.user_id is None and auto.agent_id is None
 
 
-def test_canonical_and_legacy_routes_are_registered():
+def test_canonical_and_legacy_routes_are_registered(api_environment):
+    api_router = importlib.import_module('app.api.v1.api').api_router
     routes = {
         (method, route.path)
         for route in api_router.routes
@@ -54,7 +63,7 @@ def test_canonical_and_legacy_routes_are_registered():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["start", "end", "both"])
-async def test_performance_date_filter_builds_sql(mode):
+async def test_performance_date_filter_builds_sql(mode, api_environment):
     from datetime import datetime, timezone
     from unittest.mock import AsyncMock, Mock
 
