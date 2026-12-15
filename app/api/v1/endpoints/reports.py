@@ -102,18 +102,24 @@ async def get_agent_performance_report(
     elif end_date:
         date_filter = MeterAssignment.assigned_at <= end_date
     
-    # Get agent performance data
+    # Count readings per profile without multiplying the joined assignment rows.
+    reading_count = (
+        select(func.count(MeterReading.id))
+        .where(MeterReading.agent_profile_id == AgentProfile.id)
+        .correlate(AgentProfile)
+        .scalar_subquery()
+    )
     query = select(
         AgentProfile.id,
         AgentProfile.user_id,
         func.count(MeterAssignment.id).label("total_assignments"),
-        func.count(MeterReading.id).label("total_readings"),
+        reading_count.label("total_readings"),
         func.avg(
             func.extract('epoch', MeterAssignment.completed_at - MeterAssignment.assigned_at) / 60
         ).label("avg_completion_time")
     ).outerjoin(MeterAssignment, AgentProfile.id == MeterAssignment.agent_profile_id)
     
-    if date_filter:
+    if date_filter is not None:
         query = query.where(date_filter)
     
     query = query.group_by(AgentProfile.id, AgentProfile.user_id)
@@ -210,7 +216,7 @@ async def get_readings_summary_report(
     
     # Get total readings
     query = select(func.count(MeterReading.id))
-    if date_filter:
+    if date_filter is not None:
         query = query.where(date_filter)
     
     total_readings_res = await db.execute(query)
@@ -218,7 +224,7 @@ async def get_readings_summary_report(
     
     # Get verified readings
     verified_query = select(func.count(MeterReading.id)).where(MeterReading.verified == True)
-    if date_filter:
+    if date_filter is not None:
         verified_query = verified_query.where(date_filter)
     
     verified_readings_res = await db.execute(verified_query)
@@ -230,7 +236,7 @@ async def get_readings_summary_report(
         func.count(MeterReading.id).label("count")
     ).join(MeterReading, Meter.id == MeterReading.meter_id)
     
-    if date_filter:
+    if date_filter is not None:
         type_query = type_query.where(date_filter)
     
     type_query = type_query.group_by(Meter.meter_type)

@@ -179,7 +179,7 @@ async def get_available_agents(
             AgentListResponse(
                 id=agent.id,
                 user_id=agent.user_id,
-                current_load=agent.current_load,
+                current_load=loads.get(agent.id, 0),
                 max_load=agent.max_load,
                 status=agent.status,
                 location=profile_location(agent.location),
