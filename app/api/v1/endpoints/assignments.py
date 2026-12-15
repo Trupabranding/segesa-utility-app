@@ -65,12 +65,37 @@ async def change_status(db, assignment, new_status):
     assignment.status = new_status
 
 
+def list_assignment(assignment: MeterAssignment) -> MeterAssignmentListResponse:
+    profile = assignment.agent_profile
+    user = profile.user if profile else None
+    assignee = {"id": user.id, "name": user.name} if user else None
+    return MeterAssignmentListResponse(
+        id=assignment.id,
+        reference_code=assignment.reference_code,
+        meter_id=assignment.meter_id,
+        agent_id=assignment.agent_profile_id,
+        assigned_user=assignee,
+        status=assignment.status,
+        estimated_time=assignment.estimated_time,
+        assigned_at=assignment.assigned_at,
+        completed_at=assignment.completed_at,
+        meter={
+            "id": assignment.meter.id,
+            "serial_number": assignment.meter.serial_number,
+            "address": assignment.meter.address,
+            "location_id": assignment.meter.location_id,
+        } if assignment.meter else None,
+        agent={"id": profile.id, "user": assignee} if profile else None,
+    )
+
+
 @router.get("/", response_model=ResponseModel[PaginationResponse[MeterAssignmentListResponse]])
 async def get_assignments(
     pagination: PaginationParams = Depends(),
     status: Optional[AssignmentStatus] = Query(None, description="Filter by status"),
     agent_id: Optional[str] = Query(None, description="Filter by agent ID"),
     meter_id: Optional[str] = Query(None, description="Filter by meter ID"),
+    user_id: Optional[UUID] = Query(None, description="Filter by assigned user ID"),
     current_user: User = Depends(require_permission("meters.assign")),
     db: AsyncSession = Depends(get_db)
 ):
@@ -90,6 +115,9 @@ async def get_assignments(
     if meter_id:
         query = query.where(MeterAssignment.meter_id == meter_id)
     
+    if user_id:
+        query = query.where(MeterAssignment.agent_profile.has(AgentProfile.user_id == user_id))
+
     # Get total count
     count_query = select(MeterAssignment).where(query.whereclause) if query.whereclause else select(MeterAssignment)
     total_result = await db.execute(count_query)
@@ -111,27 +139,7 @@ async def get_assignments(
     return ResponseModel(
         data=PaginationResponse(
             items=[
-                MeterAssignmentListResponse(
-                    id=assignment.id,
-                    meter_id=assignment.meter_id,
-                    agent_id=assignment.agent_profile_id,
-                    status=assignment.status,
-                    estimated_time=assignment.estimated_time,
-                    assigned_at=assignment.assigned_at,
-                    completed_at=assignment.completed_at,
-                    meter={
-                        "id": assignment.meter.id,
-                        "serial_number": assignment.meter.serial_number,
-                        "address": assignment.meter.address
-                    } if assignment.meter else None,
-                    agent={
-                        "id": assignment.agent.id,
-                        "user": {
-                            "id": assignment.agent.user.id,
-                            "name": assignment.agent.user.name
-                        } if assignment.agent.user else None
-                    } if assignment.agent else None
-                ) for assignment in assignments
+                list_assignment(assignment) for assignment in assignments
             ],
             total=total,
             page=pagination.page,
@@ -181,27 +189,7 @@ async def get_my_assignments(
     return ResponseModel(
         data=PaginationResponse(
             items=[
-                MeterAssignmentListResponse(
-                    id=assignment.id,
-                    meter_id=assignment.meter_id,
-                    agent_id=assignment.agent_profile_id,
-                    status=assignment.status,
-                    estimated_time=assignment.estimated_time,
-                    assigned_at=assignment.assigned_at,
-                    completed_at=assignment.completed_at,
-                    meter={
-                        "id": assignment.meter.id,
-                        "serial_number": assignment.meter.serial_number,
-                        "address": assignment.meter.address
-                    } if assignment.meter else None,
-                    agent={
-                        "id": assignment.agent.id,
-                        "user": {
-                            "id": assignment.agent.user.id,
-                            "name": assignment.agent.user.name
-                        } if assignment.agent.user else None
-                    } if assignment.agent else None
-                ) for assignment in assignments
+                list_assignment(assignment) for assignment in assignments
             ],
             total=total,
             page=pagination.page,
@@ -239,6 +227,7 @@ async def create_assignment(
     return ResponseModel(
         data=MeterAssignmentResponse(
             id=new_assignment.id,
+            reference_code=new_assignment.reference_code,
             meter_id=new_assignment.meter_id,
             agent_id=new_assignment.agent_profile_id,
             status=new_assignment.status,
@@ -325,6 +314,7 @@ async def update_assignment(
     return ResponseModel(
         data=MeterAssignmentResponse(
             id=assignment.id,
+            reference_code=assignment.reference_code,
             meter_id=assignment.meter_id,
             agent_id=assignment.agent_profile_id,
             status=assignment.status,
@@ -354,7 +344,7 @@ async def get_agent_assignments(
     
     result = await db.execute(
         select(MeterAssignment)
-        .options(selectinload(MeterAssignment.meter), selectinload(MeterAssignment.agent_profile))
+        .options(selectinload(MeterAssignment.meter), selectinload(MeterAssignment.agent_profile).selectinload(AgentProfile.user))
         .where(MeterAssignment.agent_profile_id == agent_id)
         .order_by(MeterAssignment.assigned_at.desc())
     )
@@ -362,27 +352,7 @@ async def get_agent_assignments(
     
     return ResponseModel(
         data=[
-            MeterAssignmentListResponse(
-                id=assignment.id,
-                meter_id=assignment.meter_id,
-                agent_id=assignment.agent_profile_id,
-                status=assignment.status,
-                estimated_time=assignment.estimated_time,
-                assigned_at=assignment.assigned_at,
-                completed_at=assignment.completed_at,
-                meter={
-                    "id": assignment.meter.id,
-                    "serial_number": assignment.meter.serial_number,
-                    "address": assignment.meter.address
-                } if assignment.meter else None,
-                agent={
-                    "id": assignment.agent.id,
-                    "user": {
-                        "id": assignment.agent.user.id,
-                        "name": assignment.agent.user.name
-                    } if assignment.agent.user else None
-                } if assignment.agent else None
-            ) for assignment in assignments
+            list_assignment(assignment) for assignment in assignments
         ]
     )
 

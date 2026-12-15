@@ -1,20 +1,27 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func
+from geoalchemy2.shape import to_shape
 from sqlalchemy.orm import selectinload
 from typing import Optional
 import uuid
 from app.database import get_db
-from app.auth.dependencies import get_current_user, require_permission, get_current_agent
-from app.models.agent_profile import AgentProfile, AgentStatus
+from app.auth.dependencies import require_permission, get_current_agent as get_current_field_staff
+from app.models.agent_profile import AgentProfile as FieldStaffProfile, AgentStatus
 from app.models.user import User
 from app.models.meter_assignment import MeterAssignment, AssignmentStatus
 from app.models.meter_reading import MeterReading
 from app.schemas.agent import AgentCreate, AgentUpdate, AgentResponse, AgentListResponse, AgentStats
 from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse, Location
-from app.schemas.common import ResponseModel, PaginationParams, PaginationResponse
 
 router = APIRouter()
+
+
+def profile_location(value) -> Location | None:
+    if value is None:
+        return None
+    point = to_shape(value)
+    return Location(latitude=point.y, longitude=point.x)
 
 
 @router.get("/", response_model=ResponseModel[PaginationResponse[AgentListResponse]])
@@ -26,17 +33,17 @@ async def get_agents(
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated list of agents with optional filtering."""
-    query = select(AgentProfile).options(selectinload(AgentProfile.user))
+    query = select(FieldStaffProfile).options(selectinload(FieldStaffProfile.user))
     
     # Apply filters
     if status:
-        query = query.where(AgentProfile.status == status)
+        query = query.where(FieldStaffProfile.status == status)
     
     if location_id:
-        query = query.where(AgentProfile.location_id == location_id)
+        query = query.where(FieldStaffProfile.location_id == location_id)
     
     # Get total count
-    count_query = select(AgentProfile).where(query.whereclause) if query.whereclause else select(AgentProfile)
+    count_query = select(FieldStaffProfile).where(query.whereclause) if query.whereclause else select(FieldStaffProfile)
     total_result = await db.execute(count_query)
     total = len(total_result.scalars().all())
     
@@ -71,10 +78,7 @@ async def get_agents(
                     current_load=loads.get(agent.id, 0),
                     max_load=agent.max_load,
                     status=agent.status,
-                    location=Location(
-                        latitude=float(agent.location.x) if agent.location else None,
-                        longitude=float(agent.location.y) if agent.location else None
-                    ) if agent.location else None,
+                    location=profile_location(agent.location),
                     created_at=agent.created_at,
                     user={
                         "id": agent.user.id,
@@ -102,7 +106,7 @@ async def create_agent(
     """Create a new agent."""
     # Check if user already has an agent profile
     existing_agent = await db.execute(
-        select(AgentProfile).where(AgentProfile.user_id == agent_data.user_id)
+        select(FieldStaffProfile).where(FieldStaffProfile.user_id == agent_data.user_id)
     )
     if existing_agent.scalar_one_or_none():
         raise HTTPException(
@@ -111,7 +115,7 @@ async def create_agent(
         )
     
     # Create agent
-    new_agent = AgentProfile(
+    new_agent = FieldStaffProfile(
         user_id=agent_data.user_id,
         location_id=agent_data.location_id,
         max_load=agent_data.max_load,
@@ -152,9 +156,9 @@ async def get_available_agents(
 ):
     """Get list of available agents for assignment."""
     result = await db.execute(
-        select(AgentProfile)
-        .options(selectinload(AgentProfile.user))
-        .where(AgentProfile.status == AgentStatus.AVAILABLE)
+        select(FieldStaffProfile)
+        .options(selectinload(FieldStaffProfile.user))
+        .where(FieldStaffProfile.status == AgentStatus.AVAILABLE)
     )
     all_available = result.scalars().all()
     load_rows = (
@@ -178,10 +182,7 @@ async def get_available_agents(
                 current_load=agent.current_load,
                 max_load=agent.max_load,
                 status=agent.status,
-                location=Location(
-                    latitude=float(agent.location.x) if agent.location else None,
-                    longitude=float(agent.location.y) if agent.location else None
-                ) if agent.location else None,
+                location=profile_location(agent.location),
                 created_at=agent.created_at,
                 user={
                     "id": agent.user.id,
@@ -201,7 +202,7 @@ async def get_agent(
 ):
     """Get a specific agent by ID."""
     result = await db.execute(
-        select(AgentProfile).options(selectinload(AgentProfile.user)).where(AgentProfile.id == agent_id)
+        select(FieldStaffProfile).options(selectinload(FieldStaffProfile.user)).where(FieldStaffProfile.id == agent_id)
     )
     agent = result.scalar_one_or_none()
     
@@ -225,10 +226,7 @@ async def get_agent(
             current_load=load_val,
             max_load=agent.max_load,
             status=agent.status,
-            location=Location(
-                latitude=float(agent.location.x) if agent.location else None,
-                longitude=float(agent.location.y) if agent.location else None
-            ) if agent.location else None,
+            location=profile_location(agent.location),
             avatar_url=agent.avatar_url,
             created_at=agent.created_at,
             updated_at=agent.updated_at,
@@ -249,7 +247,7 @@ async def update_agent(
     db: AsyncSession = Depends(get_db)
 ):
     """Update an agent."""
-    result = await db.execute(select(Agent).where(Agent.id == agent_id))
+    result = await db.execute(select(FieldStaffProfile).where(FieldStaffProfile.id == agent_id))
     agent = result.scalar_one_or_none()
     
     if not agent:
@@ -259,12 +257,14 @@ async def update_agent(
         )
     
     # Update fields
-    update_data = agent_update.dict(exclude_unset=True)
+    # Workload is calculated from assignments; it is not a stored profile field.
+    update_data = agent_update.model_dump(exclude_unset=True, exclude={"current_load"})
     for field, value in update_data.items():
-        if field == "location" and value:
-            # Update location
-            agent.location = func.ST_SetSRID(
-                func.ST_MakePoint(value.longitude, value.latitude), 4326
+        if field == "location":
+            location = agent_update.location
+            agent.location = (
+                func.ST_SetSRID(func.ST_MakePoint(location.longitude, location.latitude), 4326)
+                if location is not None else None
             )
         else:
             setattr(agent, field, value)
@@ -286,10 +286,7 @@ async def update_agent(
             current_load=load_val,
             max_load=agent.max_load,
             status=agent.status,
-            location=Location(
-                latitude=float(agent.location.x) if agent.location else None,
-                longitude=float(agent.location.y) if agent.location else None
-            ) if agent.location else None,
+            location=profile_location(agent.location),
             avatar_url=agent.avatar_url,
             created_at=agent.created_at,
             updated_at=agent.updated_at
@@ -306,7 +303,7 @@ async def get_agent_stats(
 ):
     """Get agent performance statistics."""
     # Get agent
-    result = await db.execute(select(AgentProfile).where(AgentProfile.id == agent_id))
+    result = await db.execute(select(FieldStaffProfile).where(FieldStaffProfile.id == agent_id))
     agent = result.scalar_one_or_none()
     
     if not agent:
@@ -357,7 +354,7 @@ async def get_agent_stats(
 @router.put("/me/location", response_model=ResponseModel)
 async def update_my_location(
     location: Location,
-    current_agent: AgentProfile = Depends(get_current_agent),
+    current_agent: FieldStaffProfile = Depends(get_current_field_staff),
     db: AsyncSession = Depends(get_db)
 ):
     """Update current agent's location."""
@@ -372,7 +369,7 @@ async def update_my_location(
 @router.put("/me/status", response_model=ResponseModel)
 async def update_my_status(
     status: AgentStatus,
-    current_agent: AgentProfile = Depends(get_current_agent),
+    current_agent: FieldStaffProfile = Depends(get_current_field_staff),
     db: AsyncSession = Depends(get_db)
 ):
     """Update current agent's status."""

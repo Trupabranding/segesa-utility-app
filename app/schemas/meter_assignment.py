@@ -22,6 +22,7 @@ class MeterAssignmentUpdate(BaseModel):
 
 class MeterAssignmentResponse(MeterAssignmentBase):
     id: UUID
+    reference_code: str
     meter_id: UUID
     agent_id: UUID
     status: AssignmentStatus
@@ -32,8 +33,14 @@ class MeterAssignmentResponse(MeterAssignmentBase):
     agent: Optional[dict] = None
 
 
+class AssignmentUser(BaseModel):
+    id: UUID
+    name: str
+
+
 class MeterAssignmentListResponse(BaseModel):
     id: UUID
+    reference_code: str
     meter_id: UUID
     agent_id: UUID
     status: AssignmentStatus
@@ -42,6 +49,7 @@ class MeterAssignmentListResponse(BaseModel):
     completed_at: Optional[datetime] = None
     meter: Optional[dict] = None
     agent: Optional[dict] = None
+    assigned_user: Optional[AssignmentUser] = None
 
 
 class BulkAssignmentRequest(BaseModel):
